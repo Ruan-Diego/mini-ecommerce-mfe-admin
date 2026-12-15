@@ -1,5 +1,5 @@
 import type { Produto } from './api/catalogo';
-import type { ItemEstoque, TipoDeAjuste } from './api/estoque';
+import type { AjusteFeito, ItemEstoque, TipoDeAjuste } from './api/estoque';
 
 /** Uma linha da tela: o produto do catálogo com o saldo do estoque-service (0 e "sem cadastro" se ele não tem saldo). */
 export interface LinhaDeEstoque {
@@ -11,7 +11,7 @@ export interface LinhaDeEstoque {
   cadastrado: boolean;
   disponivel: number;
   reservado: number;
-  /** Abaixo do limite do estoque-service (a regra é dele); sem saldo cadastrado conta como baixo. */
+  /** Abaixo do limite, pela regra do estoque-service. Sem saldo cadastrado não conta: lá esse produto não existe. */
   baixo: boolean;
 }
 
@@ -21,49 +21,44 @@ export const ROTULO_AJUSTE: Record<TipoDeAjuste, string> = {
   CORRECAO: 'Correção (contagem do estoque)',
 };
 
-/**
- * Junta o catálogo com o estoque, do menor saldo para o maior (o que precisa de atenção primeiro). Saldo sem produto
- * na lista (produto fora do que foi carregado) ainda aparece, pelo id, para o admin não perdê-lo de vista.
- */
-export function montarLinhas(produtos: Produto[], itens: ItemEstoque[]): LinhaDeEstoque[] {
+const linha = (produto: Pick<Produto, 'id' | 'sku' | 'nome' | 'ativo'>, item?: ItemEstoque): LinhaDeEstoque => ({
+  produtoId: produto.id,
+  sku: produto.sku,
+  nome: produto.nome,
+  ativo: produto.ativo,
+  cadastrado: item !== undefined,
+  disponivel: item?.disponivel ?? 0,
+  reservado: item?.reservado ?? 0,
+  baixo: item?.estoqueBaixo ?? false,
+});
+
+/** "Todos": quem manda é a página do catálogo (por nome); o saldo entra em cada produto, ou "sem cadastro". */
+export function linhasDosProdutos(produtos: Produto[], itens: ItemEstoque[]): LinhaDeEstoque[] {
   const saldos = new Map(itens.map((i) => [i.produtoId, i]));
-  const linhas: LinhaDeEstoque[] = produtos.map((p) => {
-    const item = saldos.get(p.id);
-    return {
-      produtoId: p.id,
-      sku: p.sku,
-      nome: p.nome,
-      ativo: p.ativo,
-      cadastrado: item !== undefined,
-      disponivel: item?.disponivel ?? 0,
-      reservado: item?.reservado ?? 0,
-      baixo: item ? item.estoqueBaixo : true,
-    };
-  });
-  const conhecidos = new Set(produtos.map((p) => p.id));
-  for (const item of itens) {
-    if (conhecidos.has(item.produtoId)) continue;
-    linhas.push({
-      produtoId: item.produtoId,
-      sku: '—',
-      nome: `Produto ${item.produtoId.slice(0, 8)}`,
-      ativo: true,
-      cadastrado: true,
-      disponivel: item.disponivel,
-      reservado: item.reservado,
-      baixo: item.estoqueBaixo,
-    });
-  }
-  return linhas.sort((a, b) => a.disponivel - b.disponivel || a.nome.localeCompare(b.nome, 'pt-BR'));
+  return produtos.map((p) => linha(p, saldos.get(p.id)));
 }
+
+/**
+ * "Abaixo de N": quem manda é o estoque, do menor saldo para o maior, como o servidor devolve. Saldo sem produto no
+ * catálogo ainda aparece, pelo id, para o admin não perdê-lo de vista.
+ */
+export function linhasDosSaldos(itens: ItemEstoque[], produtos: Produto[]): LinhaDeEstoque[] {
+  const porId = new Map(produtos.map((p) => [p.id, p]));
+  return itens.map((i) =>
+    linha(porId.get(i.produtoId) ?? { id: i.produtoId, sku: '—', nome: `Produto ${i.produtoId.slice(0, 8)}`, ativo: true }, i),
+  );
+}
+
+/** "Entrada de 5", "Perda de 2" ou "Correção". */
+export const descreverAjuste = ({ tipo, quantidade }: AjusteFeito) =>
+  tipo === 'ENTRADA' ? `Entrada de ${quantidade}` : tipo === 'PERDA' ? `Perda de ${quantidade}` : 'Correção';
 
 const normalizar = (texto: string) => texto.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
-export function filtrarLinhas(linhas: LinhaDeEstoque[], busca: string, somenteBaixo: boolean): LinhaDeEstoque[] {
+/** Busca por nome ou SKU, sem diferenciar acento e maiúscula (no filtro "Abaixo de N", que não passa pela busca do catálogo). */
+export function filtrarLinhas(linhas: LinhaDeEstoque[], busca: string): LinhaDeEstoque[] {
   const procurado = normalizar(busca.trim());
-  return linhas.filter(
-    (l) => (!somenteBaixo || l.baixo) && (procurado === '' || normalizar(`${l.nome} ${l.sku}`).includes(procurado)),
-  );
+  return procurado === '' ? linhas : linhas.filter((l) => normalizar(`${l.nome} ${l.sku}`).includes(procurado));
 }
 
 /** Troca o saldo de uma linha pelo que o servidor devolveu depois do ajuste. */

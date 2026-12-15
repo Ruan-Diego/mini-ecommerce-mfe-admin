@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { MatchersV3 } from '@pact-foundation/pact';
-import { atualizarProduto, cadastrarProduto, desativarProduto, enviarImagem, listarCategorias, listarProdutos, listarTodosOsProdutos, type DadosDoProduto } from '../catalogo';
+import { atualizarProduto, cadastrarProduto, desativarProduto, enviarImagem, listarCategorias, listarProdutos, produtosPorIds, reativarProduto, type DadosDoProduto } from '../catalogo';
 import type { ErroDeApi } from '../http';
 import { CABECALHOS_ADMIN, CABECALHOS_ADMIN_JSON, CABECALHOS_CLIENTE, JSON_UTF8, novoProvider, obterTokenAdmin, obterTokenCliente } from './comum';
 
@@ -33,6 +33,7 @@ const produto = {
   imagens: eachLike({ url: string('https://cdn.mini.dev/esfera.webp'), textoAlternativo: string('Esfera cromada') }),
   categoriaId: uuid(CATEGORIA),
   ativo: boolean(true),
+  medidas: { alturaCm: integer(14), larguraCm: integer(14), comprimentoCm: integer(14), pesoGramas: integer(1200) },
 };
 
 /** O segundo produto da lista do admin: desativado, o que a vitrine não mostra. */
@@ -43,6 +44,7 @@ const produtoDesativado = {
   nome: string('Esfera Lime'),
   slug: string('esfera-lime'),
   ativo: false,
+  medidas: null,
 };
 
 const novo: DadosDoProduto = {
@@ -52,6 +54,7 @@ const novo: DadosDoProduto = {
   preco: 199.9,
   imagens: [{ url: 'https://cdn.mini.dev/azul.webp', textoAlternativo: 'Esfera azul' }],
   categoriaId: CATEGORIA,
+  medidas: { alturaCm: 14, larguraCm: 14, comprimentoCm: 14, pesoGramas: 1200 },
 };
 
 afterEach(() => {
@@ -85,21 +88,45 @@ describe('contrato mfe-admin → catalogo-service', () => {
     });
   });
 
-  it('lista todos os produtos em páginas de 100 (tela de Estoque)', async () => {
+  it('lê produtos pelos ids (nomes da lista "Abaixo de N" do Estoque)', async () => {
     provider
       .given(ESTADO_PRODUTOS_ATIVO_E_DESATIVADO)
-      .uponReceiving('a lista de produtos do admin em páginas de 100')
-      .withRequest({ method: 'GET', path: '/catalogo/admin/produtos', query: { pagina: '0', tamanho: '100' }, headers: CABECALHOS_ADMIN })
-      .willRespondWith({
-        status: 200,
-        headers: { 'Content-Type': JSON_UTF8 },
-        body: { itens: [{ ...produto, ativo: true }, produtoDesativado], pagina: integer(0), tamanho: integer(100), total: integer(2), totalPaginas: integer(1) },
-      });
+      .uponReceiving('os produtos do admin pelos ids')
+      .withRequest({ method: 'GET', path: '/catalogo/admin/produtos/por-ids', query: { ids: PRODUTO }, headers: CABECALHOS_ADMIN })
+      .willRespondWith({ status: 200, headers: { 'Content-Type': JSON_UTF8 }, body: [{ ...produto, ativo: true }] });
 
     await provider.executeTest(async (mock) => {
       vi.stubEnv('VITE_API_URL', mock.url);
-      const todos = await listarTodosOsProdutos(obterTokenAdmin);
-      expect(todos.map((p) => p.sku)).toEqual(['ESF-CHROME-01', 'ESF-LIME-01']);
+      const achados = await produtosPorIds(obterTokenAdmin, [PRODUTO]);
+      expect(achados.map((p) => p.sku)).toEqual(['ESF-CHROME-01']);
+    });
+  });
+
+  it('reativa um produto', async () => {
+    provider
+      .given(ESTADO_PRODUTO)
+      .uponReceiving('a reativação de um produto')
+      .withRequest({ method: 'POST', path: `/catalogo/admin/produtos/${PRODUTO}/reativar`, headers: CABECALHOS_ADMIN })
+      .willRespondWith({ status: 204 });
+
+    await provider.executeTest(async (mock) => {
+      vi.stubEnv('VITE_API_URL', mock.url);
+      await expect(reativarProduto(obterTokenAdmin, PRODUTO)).resolves.toBeUndefined();
+    });
+  });
+
+  it('medidas fora do limite são recusadas (422) com o campo', async () => {
+    const dados = { ...novo, medidas: { alturaCm: 201, larguraCm: 10, comprimentoCm: 10, pesoGramas: 100 } };
+    provider
+      .given(ESTADO_CATEGORIA)
+      .uponReceiving('o cadastro de um produto com medida acima do limite')
+      .withRequest({ method: 'POST', path: '/catalogo/admin/produtos', headers: CABECALHOS_ADMIN_JSON, body: dados })
+      .willRespondWith({ status: 422, headers: { 'Content-Type': PROBLEMA }, body: like({ detail: string('a altura deve ser de 1 a 200 cm: 201'), campo: 'medidas' }) });
+
+    await provider.executeTest(async (mock) => {
+      vi.stubEnv('VITE_API_URL', mock.url);
+      const erro = await cadastrarProduto(obterTokenAdmin, dados).catch((e: ErroDeApi) => e);
+      expect(erro).toMatchObject({ status: 422, erros: [{ campo: 'medidas' }] });
     });
   });
 
@@ -145,7 +172,7 @@ describe('contrato mfe-admin → catalogo-service', () => {
     await provider.executeTest(async (mock) => {
       vi.stubEnv('VITE_API_URL', mock.url);
       const erro = await cadastrarProduto(obterTokenAdmin, { ...novo, sku: 'ESF-CHROME-01' }).catch((e: ErroDeApi) => e);
-      expect(erro).toMatchObject({ status: 409, campo: 'sku' });
+      expect(erro).toMatchObject({ status: 409, erros: [{ campo: 'sku' }] });
       expect((erro as ErroDeApi).message).toMatch(/SKU/);
     });
   });

@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from 'react';
 import { Button, Pill } from '@ruan-diego/mini-design-system';
-import { desativarProduto, listarCategorias, listarProdutos, type Produto } from '../api/catalogo';
+import { desativarProduto, listarCategorias, listarProdutos, reativarProduto, type Produto } from '../api/catalogo';
+import { consultarSaldos } from '../api/estoque';
 import { useAdmin } from '../contexto';
 import { formatarMoeda } from '../formato';
 import { useRecurso } from '../useRecurso';
 import { FormProduto } from './FormProduto';
+import { Saldo } from './Saldo';
 import { Proibido } from './Proibido';
 
 const POR_PAGINA = 20;
@@ -15,7 +17,8 @@ type Edicao = null | 'novo' | Produto;
 /**
  * Produtos: lista paginada (20 por página, no servidor) com busca por nome ou SKU, cadastro e edição com upload
  * de até 5 imagens, e desativar (nunca excluir: pedidos antigos apontam para o produto). A lista do admin traz os
- * desativados, que ficam esmaecidos e sem o botão de desativar.
+ * desativados, que ficam esmaecidos e com o botão de reativar. A coluna Estoque vem do estoque-service numa consulta
+ * só para a página; se ele estiver fora do ar, a coluna mostra "—" e o resto da tela funciona.
  */
 export function Produtos() {
   const { getToken } = useAdmin();
@@ -28,6 +31,8 @@ export function Produtos() {
   const [erroAcao, setErroAcao] = useState('');
 
   const lista = useRecurso((sinal) => listarProdutos(getToken, busca, pagina, POR_PAGINA, sinal), `${busca}|${pagina}`);
+  const ids = lista.estado === 'pronto' ? lista.dados.itens.map((p) => p.id) : [];
+  const saldos = useRecurso((sinal) => consultarSaldos(getToken, ids, sinal), ids.join(','));
   const categorias = useRecurso((sinal) => listarCategorias(getToken, sinal), getToken);
 
   if (lista.estado === 'erro' && lista.status === 403) return <Proibido />;
@@ -47,6 +52,17 @@ export function Produtos() {
       if (lista.estado === 'pronto') lista.recarregar();
     } catch (erro) {
       setErroAcao(erro instanceof Error ? erro.message : 'Não foi possível desativar o produto.');
+    }
+  }
+
+  async function reativar(produto: Produto) {
+    setErroAcao('');
+    try {
+      await reativarProduto(getToken, produto.id);
+      setAviso(`${produto.nome} voltou para a vitrine.`);
+      if (lista.estado === 'pronto') lista.recarregar();
+    } catch (erro) {
+      setErroAcao(erro instanceof Error ? erro.message : 'Não foi possível reativar o produto.');
     }
   }
 
@@ -138,6 +154,9 @@ export function Produtos() {
                     <th scope="col" className="num">
                       Preço
                     </th>
+                    <th scope="col" className="num">
+                      Estoque
+                    </th>
                     <th scope="col">Status</th>
                     <th scope="col">
                       <span className="sr">Ações</span>
@@ -153,6 +172,9 @@ export function Produtos() {
                       <td>{produto.nome}</td>
                       <td>{nomeDaCategoria(produto.categoriaId)}</td>
                       <td className="num">{formatarMoeda(produto.preco)}</td>
+                      <td className="num">
+                        <Saldo item={saldos.estado === 'pronto' ? saldos.dados.find((s) => s.produtoId === produto.id) : undefined} />
+                      </td>
                       <td>
                         <Pill tom={produto.ativo ? 'sucesso' : 'neutro'}>{produto.ativo ? 'Ativo' : 'Desativado'}</Pill>
                       </td>
@@ -172,9 +194,13 @@ export function Produtos() {
                             <Button pequeno variante="secundario" onClick={() => setEdicao(produto)} disabled={edicao !== null}>
                               Editar{' '}<span className="sr">{produto.nome}</span>
                             </Button>
-                            {produto.ativo && (
+                            {produto.ativo ? (
                               <Button pequeno variante="ghost" onClick={() => setConfirmando(produto.id)}>
                                 Desativar{' '}<span className="sr">{produto.nome}</span>
+                              </Button>
+                            ) : (
+                              <Button pequeno variante="ghost" onClick={() => reativar(produto)}>
+                                Reativar{' '}<span className="sr">{produto.nome}</span>
                               </Button>
                             )}
                           </div>

@@ -8,6 +8,7 @@ import type { PedidoAdmin, StatusPedido } from '../api/pedidos';
 function pedido(n: number, status: StatusPedido = 'PAGO'): PedidoAdmin {
   return {
     id: `${String(n).padStart(8, '0')}-aaaa-bbbb-cccc-dddddddddddd`,
+    numero: 10000 + n,
     clienteId: 'cliente-1',
     status,
     transicoesPermitidas: [],
@@ -15,7 +16,10 @@ function pedido(n: number, status: StatusPedido = 'PAGO'): PedidoAdmin {
     endereco: { destinatario: 'Ana', cep: '40020000', logradouro: 'Rua Chile', numero: '1', complemento: null, bairro: 'Centro', cidade: 'Salvador', uf: 'BA' },
     frete: { codigo: 'padrao', nome: 'Padrão', valor: 19.9, prazoDias: 5 },
     subtotal: 100,
+    cupom: null,
+    desconto: 0,
     total: 119.9,
+    pagamento: null,
     codigoRastreio: null,
     criadoEm: `2026-11-${String(n).padStart(2, '0')}T12:00:00Z`,
     atualizadoEm: `2026-11-${String(n).padStart(2, '0')}T12:00:00Z`,
@@ -81,7 +85,7 @@ describe('Painel', () => {
 
     const tabela = await screen.findByRole('table', { name: 'Os 10 pedidos mais recentes' });
     const linhas = within(tabela).getAllByRole('row').slice(1);
-    expect(linhas[0]).toHaveTextContent('#00000020');
+    expect(linhas[0]).toHaveTextContent('#10020');
     expect(linhas[0]).toHaveTextContent('Pago');
     expect(linhas[1]).toHaveTextContent('Enviado');
     expect(urls.some((u) => /\/pedidos\/admin\/pedidos\?(pagina=0&tamanho=10|tamanho=10&pagina=0)$/.test(u))).toBe(true);
