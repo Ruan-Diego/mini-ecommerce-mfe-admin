@@ -12,9 +12,9 @@ import './admin.css';
  * Módulo exposto como ./App. O shell monta este componente numa rota com "/*",
  * então as rotas abaixo são relativas a props.basePath.
  */
-export default function App({ getToken, eventBus }: PropsRemoto) {
+export default function App({ basePath, getToken, eventBus }: PropsRemoto) {
   return (
-    <AdminProvider getToken={getToken} eventBus={eventBus}>
+    <AdminProvider basePath={basePath} getToken={getToken} eventBus={eventBus}>
       <Routes>
         <Route element={<LayoutAdmin />}>
           <Route index element={<Painel />} />
