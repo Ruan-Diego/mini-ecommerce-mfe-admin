@@ -253,7 +253,7 @@ function PainelDoPedido({ pedido, onFechar, onAlterado }: PropsPainel) {
         {pedido.endereco.logradouro}, {pedido.endereco.numero}
         {pedido.endereco.complemento ? `, ${pedido.endereco.complemento}` : ''}
         <br />
-        {pedido.endereco.bairro} · {pedido.endereco.cidade}, {pedido.endereco.uf} · {pedido.endereco.cep}
+        {pedido.endereco.bairro} · {pedido.endereco.cidade}, {pedido.endereco.uf} · CEP {pedido.endereco.cep.replace(/^(\d{5})(\d{3})$/, '$1-$2')}
       </address>
       <p className="muted">
         {pedido.frete.nome}: {pedido.frete.valor === 0 ? 'grátis' : formatarMoeda(pedido.frete.valor)}
