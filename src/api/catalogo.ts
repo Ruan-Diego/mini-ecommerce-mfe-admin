@@ -11,6 +11,14 @@ export interface ImagemProduto {
   textoAlternativo: string;
 }
 
+/** Medidas da embalagem, para o frete por peso e tamanho: de 1 a 200 cm por lado e até 100 kg. */
+export interface Medidas {
+  alturaCm: number;
+  larguraCm: number;
+  comprimentoCm: number;
+  pesoGramas: number;
+}
+
 export interface Produto {
   id: string;
   sku: string;
@@ -21,6 +29,8 @@ export interface Produto {
   imagens: ImagemProduto[];
   categoriaId: string;
   ativo: boolean;
+  /** Nulo = sem medidas: o frete usa um volume padrão. */
+  medidas: Medidas | null;
 }
 
 /** Corpo do POST e do PUT. `sku` e `slug` só valem no cadastro (não mudam depois); sem `slug`, ele sai do nome. */
@@ -32,6 +42,8 @@ export interface DadosDoProduto {
   preco: number;
   imagens: ImagemProduto[];
   categoriaId: string;
+  /** No PUT, ausente ou nulo apaga as medidas (o PUT substitui o produto inteiro). */
+  medidas?: Medidas | null;
 }
 
 /**
@@ -50,6 +62,23 @@ export const atualizarProduto = (obterToken: ObterToken, id: string, dados: Dado
 
 export const desativarProduto = (obterToken: ObterToken, id: string) =>
   chamar<void>('DELETE', `/catalogo/admin/produtos/${encodeURIComponent(id)}`, obterToken);
+
+/** Volta a mostrar na vitrine um produto desativado. Reativar um produto já ativo não muda nada (204). */
+export const reativarProduto = (obterToken: ObterToken, id: string) =>
+  chamar<void>('POST', `/catalogo/admin/produtos/${encodeURIComponent(id)}/reativar`, obterToken);
+
+/** Quantos ids cabem numa consulta por ids (limite do catálogo e do estoque). */
+export const MAXIMO_DE_IDS = 100;
+
+/** Produtos pelos ids, inclusive desativados, por nome. Id que não existe fica fora da resposta. */
+export async function produtosPorIds(obterToken: ObterToken, ids: readonly string[], sinal?: AbortSignal): Promise<Produto[]> {
+  const lotes: string[][] = [];
+  for (let i = 0; i < ids.length; i += MAXIMO_DE_IDS) lotes.push(ids.slice(i, i + MAXIMO_DE_IDS));
+  const respostas = await Promise.all(
+    lotes.map((lote) => chamar<Produto[]>('GET', `/catalogo/admin/produtos/por-ids?ids=${lote.join(',')}`, obterToken, { sinal })),
+  );
+  return respostas.flat();
+}
 
 /**
  * Envia uma imagem (JPEG, PNG ou WebP, até 2 MB); vai para o fim da galeria, que aceita até 5. O arquivo vai em
@@ -78,17 +107,3 @@ export interface Categoria {
 /** Categorias em ordem alfabética (leitura pública da vitrine, para o seletor do formulário). */
 export const listarCategorias = (obterToken: ObterToken, sinal?: AbortSignal) =>
   chamar<Categoria[]>('GET', '/catalogo/categorias', obterToken, { sinal });
-
-/** Quantas páginas de 100 a tela de Estoque carrega no máximo (1000 produtos): trava contra laço sem fim. */
-const MAXIMO_DE_PAGINAS = 10;
-
-/** Todos os produtos (inclusive desativados), em páginas de 100 pelo `GET /admin/produtos`. */
-export async function listarTodosOsProdutos(obterToken: ObterToken, sinal?: AbortSignal): Promise<Produto[]> {
-  const produtos: Produto[] = [];
-  for (let pagina = 0; pagina < MAXIMO_DE_PAGINAS; pagina++) {
-    const resposta = await listarProdutos(obterToken, undefined, pagina, 100, sinal);
-    produtos.push(...resposta.itens);
-    if (pagina + 1 >= resposta.totalPaginas) break;
-  }
-  return produtos;
-}

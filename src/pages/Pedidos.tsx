@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, Chip, Input, Pill } from '@ruan-diego/mini-design-system';
 import { alterarStatus, listarPedidos, type PedidoAdmin, type StatusPedido } from '../api/pedidos';
 import { useAdmin } from '../contexto';
-import { ROTULO_STATUS, TOM_STATUS, formatarDataHora, formatarMoeda, numeroDoPedido } from '../formato';
+import { ROTULO_STATUS, TOM_STATUS, descreverPagamento, formatarDataHora, formatarMoeda, numeroDoPedido } from '../formato';
 import {
   ROTULO_DA_ACAO,
   STATUS_DO_FILTRO,
@@ -107,8 +107,8 @@ export function Pedidos() {
                     <tbody>
                       {pedidos.map((pedido) => (
                         <tr key={pedido.id} className={pedido.id === aberto ? 'linha-aberta' : undefined}>
-                          <th scope="row">{numeroDoPedido(pedido.id)}</th>
-                          <td className="mono">{pedido.clienteId.slice(0, 8)}</td>
+                          <th scope="row">{numeroDoPedido(pedido)}</th>
+                          <td>{pedido.endereco.destinatario}</td>
                           <td>{formatarDataHora(pedido.criadoEm)}</td>
                           <td>
                             <Pill tom={TOM_STATUS[pedido.status]}>{ROTULO_STATUS[pedido.status]}</Pill>
@@ -117,7 +117,7 @@ export function Pedidos() {
                           <td>
                             <Button pequeno variante="secundario" aria-pressed={pedido.id === aberto} onClick={() => setAberto(pedido.id)}>
                               Abrir{' '}
-                              <span className="sr">pedido {numeroDoPedido(pedido.id)}</span>
+                              <span className="sr">pedido {numeroDoPedido(pedido)}</span>
                             </Button>
                           </td>
                         </tr>
@@ -150,7 +150,7 @@ export function Pedidos() {
             onFechar={() => setAberto(null)}
             onAlterado={(atualizado) => {
               setAlterados((anteriores) => new Map(anteriores).set(atualizado.id, atualizado));
-              setAviso(`Pedido ${numeroDoPedido(atualizado.id)}: ${ROTULO_STATUS[atualizado.status]}.`);
+              setAviso(`Pedido ${numeroDoPedido(atualizado)}: ${ROTULO_STATUS[atualizado.status]}.`);
             }}
           />
         )}
@@ -221,7 +221,7 @@ function PainelDoPedido({ pedido, onFechar, onAlterado }: PropsPainel) {
     <aside className="card painel-pedido" aria-labelledby="painel-pedido-titulo">
       <div className="painel-topo">
         <h2 id="painel-pedido-titulo" className="h3" ref={tituloRef} tabIndex={-1}>
-          Pedido {numeroDoPedido(pedido.id)}
+          Pedido {numeroDoPedido(pedido)}
         </h2>
         <Button pequeno variante="ghost" onClick={onFechar}>
           Fechar painel
@@ -258,6 +258,13 @@ function PainelDoPedido({ pedido, onFechar, onAlterado }: PropsPainel) {
       <p className="muted">
         {pedido.frete.nome}: {pedido.frete.valor === 0 ? 'grátis' : formatarMoeda(pedido.frete.valor)}
       </p>
+      <h3 className="h4">Pagamento</h3>
+      <p className="muted">{descreverPagamento(pedido)}</p>
+      {pedido.desconto > 0 && (
+        <p className="muted">
+          Desconto{pedido.cupom ? ` (${pedido.cupom})` : ''}: − {formatarMoeda(pedido.desconto)}
+        </p>
+      )}
       <p className="painel-total">
         Total <strong>{formatarMoeda(pedido.total)}</strong>
       </p>

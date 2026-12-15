@@ -1,4 +1,4 @@
-import type { StatusPedido } from './api/pedidos';
+import type { PedidoAdmin, StatusPedido } from './api/pedidos';
 
 export const ROTULO_STATUS: Record<StatusPedido, string> = {
   AGUARDANDO_PAGAMENTO: 'Aguardando pagamento',
@@ -29,5 +29,12 @@ export const formatarDataHora = (iso: string) =>
 /** aaaa-mm-dd (o "hoje" da loja) → dd/mm/aaaa, sem passar por fuso (a data já é a do dia da loja). */
 export const formatarDia = (dia: string) => dia.split('-').reverse().join('/');
 
-/** Número curto do pedido para mostrar (o id é um UUID). */
-export const numeroDoPedido = (id: string) => `#${id.slice(0, 8).toUpperCase()}`;
+export const numeroDoPedido = (pedido: Pick<PedidoAdmin, 'numero'>) => `#${pedido.numero}`;
+
+/** "Pix", "Cartão final 1112 · 3×" ou "Ainda não pago". */
+export function descreverPagamento({ pagamento }: Pick<PedidoAdmin, 'pagamento'>): string {
+  if (!pagamento) return 'Ainda não pago';
+  if (pagamento.metodo === 'PIX') return 'Pix';
+  const cartao = pagamento.finalCartao ? `Cartão final ${pagamento.finalCartao}` : 'Cartão';
+  return pagamento.parcelas > 1 ? `${cartao} · ${pagamento.parcelas}×` : `${cartao} · à vista`;
+}

@@ -88,6 +88,7 @@ export function Painel() {
                   <thead>
                     <tr>
                       <th scope="col">Pedido</th>
+                      <th scope="col">Cliente</th>
                       <th scope="col">Data</th>
                       <th scope="col">Status</th>
                       <th scope="col" className="num">
@@ -98,7 +99,8 @@ export function Painel() {
                   <tbody>
                     {painel.dados.ultimos.map((pedido) => (
                       <tr key={pedido.id}>
-                        <th scope="row">{numeroDoPedido(pedido.id)}</th>
+                        <th scope="row">{numeroDoPedido(pedido)}</th>
+                        <td>{pedido.endereco.destinatario}</td>
                         <td>{formatarDataHora(pedido.criadoEm)}</td>
                         <td>
                           <Pill tom={TOM_STATUS[pedido.status]}>{ROTULO_STATUS[pedido.status]}</Pill>

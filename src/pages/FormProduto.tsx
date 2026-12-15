@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Button, Input } from '@ruan-diego/mini-design-system';
-import { atualizarProduto, cadastrarProduto, enviarImagem, type Categoria, type Produto } from '../api/catalogo';
+import { atualizarProduto, cadastrarProduto, enviarImagem, type Categoria, type Medidas, type Produto } from '../api/catalogo';
 import { useAdmin } from '../contexto';
 import {
   FORMULARIO_VAZIO,
   MAXIMO_IMAGENS,
-  campoDoErro,
+  errosDoServidor,
   formularioDe,
   paraDados,
   validar,
   validarArquivo,
-  type CampoDoProduto,
   type ErrosDoProduto,
   type FormularioDeProduto,
 } from '../produtos';
@@ -23,6 +22,13 @@ interface Props {
   onSalvo: (produto: Produto, opcoes: { permanecer: boolean }) => void;
   onCancelar: () => void;
 }
+
+const MEDIDAS: { campo: keyof Medidas; rotulo: string }[] = [
+  { campo: 'alturaCm', rotulo: 'Altura (cm)' },
+  { campo: 'larguraCm', rotulo: 'Largura (cm)' },
+  { campo: 'comprimentoCm', rotulo: 'Comprimento (cm)' },
+  { campo: 'pesoGramas', rotulo: 'Peso (g)' },
+];
 
 /**
  * Cadastro e edição de produto. Valida antes de enviar e põe cada erro no próprio campo; os erros do backend também
@@ -55,10 +61,9 @@ export function FormProduto({ produto: inicial, categorias, onSalvo, onCancelar 
   });
 
   function mostrarErroDoServidor(erro: unknown) {
-    const onde: CampoDoProduto | null = campoDoErro(erro);
-    const mensagem = erro instanceof Error ? erro.message : 'Não foi possível salvar o produto.';
-    if (onde) setErros({ [onde]: mensagem });
-    else setErroGeral(mensagem);
+    const porCampo = errosDoServidor(erro);
+    setErros(porCampo);
+    if (Object.keys(porCampo).length === 0) setErroGeral(erro instanceof Error ? erro.message : 'Não foi possível salvar o produto.');
   }
 
   async function enviar(evento: FormEvent) {
@@ -75,7 +80,15 @@ export function FormProduto({ produto: inicial, categorias, onSalvo, onCancelar 
       const corpo = paraDados(dados, cadastro);
       if (produto) {
         await atualizarProduto(getToken, produto.id, corpo);
-        const atualizado: Produto = { ...produto, nome: corpo.nome, descricao: corpo.descricao, preco: corpo.preco, imagens: corpo.imagens, categoriaId: corpo.categoriaId };
+        const atualizado: Produto = {
+          ...produto,
+          nome: corpo.nome,
+          descricao: corpo.descricao,
+          preco: corpo.preco,
+          imagens: corpo.imagens,
+          categoriaId: corpo.categoriaId,
+          medidas: corpo.medidas ?? null,
+        };
         setProduto(atualizado);
         setAviso('Produto atualizado.');
         onSalvo(atualizado, { permanecer: false });
@@ -91,6 +104,7 @@ export function FormProduto({ produto: inicial, categorias, onSalvo, onCancelar 
           imagens: corpo.imagens,
           categoriaId: corpo.categoriaId,
           ativo: true,
+          medidas: corpo.medidas ?? null,
         };
         setProduto(criado);
         setAviso('Produto cadastrado. Agora você pode enviar imagens.');
@@ -186,6 +200,29 @@ export function FormProduto({ produto: inicial, categorias, onSalvo, onCancelar 
           </div>
         </div>
       </div>
+
+      <fieldset className="imagens" aria-describedby="medidas-ajuda">
+        <legend className="h4">Medidas para o frete (opcional)</legend>
+        <p id="medidas-ajuda" className="muted">
+          Do produto já embalado. Sem elas, o frete usa um volume padrão.
+        </p>
+        <div className="form-medidas">
+          {MEDIDAS.map(({ campo: medida, rotulo }) => (
+            <Input
+              key={medida}
+              label={rotulo}
+              inputMode="numeric"
+              value={dados.medidas[medida]}
+              onChange={(e) => setDados((d) => ({ ...d, medidas: { ...d.medidas, [medida]: e.target.value } }))}
+            />
+          ))}
+        </div>
+        {erros.medidas && (
+          <span role="alert" className="hint-err">
+            {erros.medidas}
+          </span>
+        )}
+      </fieldset>
 
       <fieldset className="imagens">
         <legend className="h4">
