@@ -16,6 +16,8 @@ export interface ItemPedido {
 
 export interface PedidoAdmin {
   id: string;
+  /** Número que se mostra (#10482); o `id` é o que vai na URL. */
+  numero: number;
   clienteId: string;
   status: StatusPedido;
   /** Próximos status que o admin pode aplicar agora (PAGO nunca: quem paga é o pagamento-service). */
@@ -33,7 +35,11 @@ export interface PedidoAdmin {
   };
   frete: { codigo: string; nome: string; valor: number; prazoDias: number };
   subtotal: number;
+  cupom: string | null;
+  desconto: number;
   total: number;
+  /** Nulo até o pagamento ser aprovado. */
+  pagamento: { metodo: 'CARTAO' | 'PIX'; parcelas: number; finalCartao: string | null } | null;
   codigoRastreio: string | null;
   criadoEm: string;
   atualizadoEm: string;

@@ -6,7 +6,8 @@
  * tira o prefixo /estoque.
  */
 import { MatchersV3 } from '@pact-foundation/pact';
-import { ajustarEstoque, definirDisponivel, indicadoresDeEstoque, listarEstoque } from '../estoque';
+import { ajustarEstoque, ajustesDoProduto, consultarSaldos, definirDisponivel, indicadoresDeEstoque, listarEstoque } from '../estoque';
+import { instante } from './comum';
 import type { ErroDeApi } from '../http';
 import { CABECALHOS_ADMIN, CABECALHOS_ADMIN_JSON, CABECALHOS_CLIENTE, JSON_UTF8, novoProvider, obterTokenAdmin, obterTokenCliente } from './comum';
 
@@ -16,7 +17,9 @@ const PROBLEMA = regex(/application\/(problem\+)?json.*/.source, 'application/pr
 const provider = novoProvider('estoque-service');
 
 const PRODUTO = '11111111-1111-4111-8111-111111111111';
+const SEM_ESTOQUE = '55555555-5555-4555-8555-555555555555';
 const ESTADO = 'o produto 11111111-1111-4111-8111-111111111111 tem 3 unidades disponíveis no estoque';
+const ESTADO_COM_AJUSTE = 'o produto 11111111-1111-4111-8111-111111111111 recebeu uma entrada de 2 unidades';
 
 const item = (disponivel: number, baixo: boolean) => ({
   produtoId: uuid(PRODUTO),
@@ -71,6 +74,44 @@ describe('contrato mfe-admin → estoque-service', () => {
       vi.stubEnv('VITE_API_URL', mock.url);
       const lista = await listarEstoque(obterTokenAdmin);
       expect(lista).toHaveLength(1);
+    });
+  });
+
+  it('consulta o saldo de uma página de produtos; o que não tem estoque cadastrado fica fora', async () => {
+    provider
+      .given(ESTADO)
+      .uponReceiving('o saldo de dois produtos, um deles sem estoque cadastrado')
+      .withRequest({ method: 'GET', path: '/estoque/estoque', query: { ids: `${PRODUTO},${SEM_ESTOQUE}` }, headers: CABECALHOS_ADMIN })
+      .willRespondWith({ status: 200, headers: { 'Content-Type': JSON_UTF8 }, body: [item(3, true)] });
+
+    await provider.executeTest(async (mock) => {
+      vi.stubEnv('VITE_API_URL', mock.url);
+      const saldos = await consultarSaldos(obterTokenAdmin, [PRODUTO, SEM_ESTOQUE]);
+      expect(saldos.map((s) => s.produtoId)).toEqual([PRODUTO]);
+    });
+  });
+
+  it('lê os últimos ajustes do produto', async () => {
+    provider
+      .given(ESTADO_COM_AJUSTE)
+      .uponReceiving('os últimos ajustes de um produto')
+      .withRequest({ method: 'GET', path: `/estoque/admin/estoque/${PRODUTO}/ajustes`, query: { limite: '10' }, headers: CABECALHOS_ADMIN })
+      .willRespondWith({
+        status: 200,
+        headers: { 'Content-Type': JSON_UTF8 },
+        body: eachLike({
+          tipo: regex(/ENTRADA|PERDA|CORRECAO/.source, 'ENTRADA'),
+          quantidade: integer(2),
+          disponivelAntes: integer(3),
+          disponivelDepois: integer(5),
+          em: instante('2026-12-01T12:00:00Z'),
+        }),
+      });
+
+    await provider.executeTest(async (mock) => {
+      vi.stubEnv('VITE_API_URL', mock.url);
+      const ajustes = await ajustesDoProduto(obterTokenAdmin, PRODUTO, 10);
+      expect(ajustes[0]).toMatchObject({ tipo: 'ENTRADA', quantidade: 2, disponivelAntes: 3, disponivelDepois: 5 });
     });
   });
 

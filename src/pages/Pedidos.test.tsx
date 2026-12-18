@@ -18,6 +18,7 @@ const TRANSICOES: Record<StatusPedido, StatusPedido[]> = {
 function pedido(n: number, status: StatusPedido = 'PAGO', extra: Partial<PedidoAdmin> = {}): PedidoAdmin {
   return {
     id: `0000000${n}-aaaa-bbbb-cccc-dddddddddddd`,
+    numero: 10480 + n,
     clienteId: 'cliente-12345678',
     status,
     transicoesPermitidas: TRANSICOES[status],
@@ -25,7 +26,10 @@ function pedido(n: number, status: StatusPedido = 'PAGO', extra: Partial<PedidoA
     endereco: { destinatario: 'Ana Souza', cep: '01310100', logradouro: 'Av. Paulista', numero: '1000', complemento: null, bairro: 'Bela Vista', cidade: 'São Paulo', uf: 'SP' },
     frete: { codigo: 'padrao', nome: 'Padrão', valor: 19.9, prazoDias: 7 },
     subtotal: 200,
-    total: 219.9,
+    cupom: 'MINI10',
+    desconto: 20,
+    total: 199.9,
+    pagamento: status === 'AGUARDANDO_PAGAMENTO' ? null : { metodo: 'CARTAO', parcelas: 3, finalCartao: '1112' },
     codigoRastreio: null,
     criadoEm: `2026-11-0${n}T12:00:00Z`,
     atualizadoEm: `2026-11-0${n}T12:00:00Z`,
@@ -87,17 +91,17 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Pedidos: lista e filtros', () => {
-  it('lista os pedidos com status, total e cliente abreviado', async () => {
+  it('lista os pedidos com número, cliente, status e total', async () => {
     servidor();
     renderizar();
 
     const tabela = await screen.findByRole('table', { name: /Pedidos/ });
     const l = linhas(tabela);
-    expect(l[0]).toHaveTextContent('#00000002');
+    expect(l[0]).toHaveTextContent('#10482');
     expect(l[0]).toHaveTextContent('Pago');
-    expect(l[0]).toHaveTextContent('cliente-');
+    expect(l[0]).toHaveTextContent('Ana Souza');
     expect(l[1]).toHaveTextContent('Em separação');
-    expect(l[1]).toHaveTextContent('219,90');
+    expect(l[1]).toHaveTextContent('199,90');
   });
 
   it('filtra por vários status (repetidos na query) e por período, voltando à primeira página', async () => {
@@ -172,11 +176,13 @@ describe('Pedidos: painel lateral e transições', () => {
   it('abre o detalhe ao lado da lista, com itens, entrega e total, e fecha', async () => {
     servidor();
     renderizar();
-    const painel = await abrir('#00000002');
+    const painel = await abrir('#10482');
 
     expect(within(painel).getByText(/2 × Esfera Chrome/)).toBeInTheDocument();
     expect(painel).toHaveTextContent('Av. Paulista, 1000');
-    expect(painel).toHaveTextContent('219,90');
+    expect(painel).toHaveTextContent('199,90');
+    expect(painel).toHaveTextContent('Cartão final 1112 · 3×');
+    expect(painel).toHaveTextContent(/Desconto \(MINI10\): − R\$\s*20,00/);
     await userEvent.click(within(painel).getByRole('button', { name: 'Fechar painel' }));
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
   });
@@ -190,18 +196,18 @@ describe('Pedidos: painel lateral e transições', () => {
       return within(painel).queryAllByRole('button').map((b) => b.textContent).filter((t) => !['Fechar painel'].includes(t ?? ''));
     };
 
-    expect(await botoes('#00000001')).toEqual(['Iniciar separação', 'Cancelar pedido']);
-    expect(await botoes('#00000002')).toEqual(['Marcar como enviado', 'Cancelar pedido']);
-    expect(await botoes('#00000003')).toEqual(['Marcar como entregue']);
-    expect(await botoes('#00000004')).toEqual([]);
+    expect(await botoes('#10481')).toEqual(['Iniciar separação', 'Cancelar pedido']);
+    expect(await botoes('#10482')).toEqual(['Marcar como enviado', 'Cancelar pedido']);
+    expect(await botoes('#10483')).toEqual(['Marcar como entregue']);
+    expect(await botoes('#10484')).toEqual([]);
     expect(screen.getByText('Nenhuma ação disponível para este status.')).toBeInTheDocument();
-    expect(await botoes('#00000005')).toEqual([]);
+    expect(await botoes('#10485')).toEqual([]);
   });
 
   it('inicia a separação e a lista mostra o status novo', async () => {
     const chamadas = servidor({ status: (c) => json(pedido(2, c.status as StatusPedido)) });
     renderizar();
-    const painel = await abrir('#00000002');
+    const painel = await abrir('#10482');
 
     await userEvent.click(within(painel).getByRole('button', { name: 'Iniciar separação' }));
 
@@ -217,7 +223,7 @@ describe('Pedidos: painel lateral e transições', () => {
   it('enviar exige o código de rastreio: vazio é recusado na tela, preenchido vai ao servidor', async () => {
     const chamadas = servidor({ status: (c) => json(pedido(1, 'ENVIADO', { codigoRastreio: c.codigoRastreio })) });
     renderizar();
-    const painel = await abrir('#00000001');
+    const painel = await abrir('#10481');
 
     await userEvent.click(within(painel).getByRole('button', { name: 'Marcar como enviado' }));
     await userEvent.click(within(painel).getByRole('button', { name: 'Confirmar envio' }));
@@ -234,7 +240,7 @@ describe('Pedidos: painel lateral e transições', () => {
   it('cancelar pede confirmação e só então chama o servidor', async () => {
     const chamadas = servidor({ status: (c) => json(pedido(2, c.status as StatusPedido)) });
     renderizar();
-    const painel = await abrir('#00000002');
+    const painel = await abrir('#10482');
 
     await userEvent.click(within(painel).getByRole('button', { name: 'Cancelar pedido' }));
     expect(within(painel).getByText(/O pagamento será estornado/)).toBeInTheDocument();
@@ -250,7 +256,7 @@ describe('Pedidos: painel lateral e transições', () => {
   it('recusa do servidor (422) mostra o motivo no painel e mantém o status', async () => {
     servidor({ status: () => json({ detail: 'transição de PAGO para ENVIADO não é permitida' }, 422) });
     renderizar();
-    const painel = await abrir('#00000002');
+    const painel = await abrir('#10482');
 
     await userEvent.click(within(painel).getByRole('button', { name: 'Iniciar separação' }));
 

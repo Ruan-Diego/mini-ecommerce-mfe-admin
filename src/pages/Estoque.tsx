@@ -1,13 +1,16 @@
 import { useState, type FormEvent } from 'react';
 import { Button, Chip, Input, Modal, Pill } from '@ruan-diego/mini-design-system';
-import { listarTodosOsProdutos } from '../api/catalogo';
-import { ajustarEstoque, indicadoresDeEstoque, listarEstoque, type TipoDeAjuste } from '../api/estoque';
+import { listarProdutos, produtosPorIds } from '../api/catalogo';
+import { ajustarEstoque, ajustesDoProduto, consultarSaldos, indicadoresDeEstoque, listarEstoque, type TipoDeAjuste } from '../api/estoque';
 import { useAdmin } from '../contexto';
+import { formatarDataHora } from '../formato';
 import {
   ROTULO_AJUSTE,
   aplicarItem,
+  descreverAjuste,
   filtrarLinhas,
-  montarLinhas,
+  linhasDosProdutos,
+  linhasDosSaldos,
   saldoDepois,
   validarAjuste,
   type LinhaDeEstoque,
@@ -15,35 +18,58 @@ import {
 import { useRecurso } from '../useRecurso';
 import { Proibido } from './Proibido';
 
+const POR_PAGINA = 20;
+const AJUSTES_NO_HISTORICO = 10;
+
 /**
- * Estoque: cada produto do catálogo com o saldo disponível e o reservado (o reservado é de pedidos ainda não pagos e
- * não pode ser mexido aqui), do menor saldo para o maior. "Abaixo de N" usa o limite e a regra do estoque-service.
+ * Estoque: o saldo disponível e o reservado de cada produto (o reservado é de pedidos ainda não pagos e não pode ser
+ * mexido aqui). São dois modos, porque nome e saldo moram em serviços diferentes:
+ * - "Todos": a página vem do catálogo (com busca no servidor) e o saldo dela, numa consulta só, do estoque-service;
+ * - "Abaixo de N": a lista vem do estoque-service, que é dono da regra, e os nomes, numa consulta só, do catálogo.
  * O ajuste tem motivo: entrada e perda são relativas ao saldo de agora (o servidor soma ou subtrai com o item
  * travado, então não atropela pedidos que reservam ao mesmo tempo) e correção define o saldo depois de uma contagem.
- * O saldo que o servidor devolve entra na linha na hora; é o mesmo que a vitrine lê no Detalhe do produto.
  */
 export function Estoque() {
   const { getToken } = useAdmin();
-  const dados = useRecurso(async (sinal) => {
-    const [produtos, itens, indicadores] = await Promise.all([
-      listarTodosOsProdutos(getToken, sinal),
-      listarEstoque(getToken, undefined, sinal),
-      indicadoresDeEstoque(getToken, sinal),
-    ]);
-    return { linhas: montarLinhas(produtos, itens), limite: indicadores.limite };
-  }, getToken);
-
-  const [ajustes, setAjustes] = useState<Map<string, LinhaDeEstoque>>(new Map());
+  const [digitado, setDigitado] = useState('');
   const [busca, setBusca] = useState('');
+  const [pagina, setPagina] = useState(0);
   const [somenteBaixo, setSomenteBaixo] = useState(false);
   const [alvo, setAlvo] = useState<LinhaDeEstoque | null>(null);
   const [aviso, setAviso] = useState('');
+  /** Linhas ajustadas desde a última consulta, e quanto isso mudou a contagem do chip. */
+  const [ajustes, setAjustes] = useState<Map<string, LinhaDeEstoque>>(new Map());
+  const [diferenca, setDiferenca] = useState(0);
 
-  if (dados.estado === 'erro' && dados.status === 403) return <Proibido />;
+  const indicadores = useRecurso((sinal) => indicadoresDeEstoque(getToken, sinal), getToken);
+  const limite = indicadores.estado === 'pronto' ? indicadores.dados.limite : null;
 
-  const linhas = dados.estado === 'pronto' ? dados.dados.linhas.map((l) => ajustes.get(l.produtoId) ?? l) : [];
-  const visiveis = filtrarLinhas(linhas, busca, somenteBaixo);
-  const quantosBaixos = linhas.filter((l) => l.baixo).length;
+  const chave = somenteBaixo ? `baixo|${limite}` : `todos|${busca}|${pagina}`;
+  const lista = useRecurso(async (sinal): Promise<{ linhas: LinhaDeEstoque[]; totalPaginas: number }> => {
+    if (somenteBaixo) {
+      const itens = await listarEstoque(getToken, limite ?? undefined, sinal);
+      const produtos = await produtosPorIds(getToken, itens.map((i) => i.produtoId), sinal);
+      return { linhas: linhasDosSaldos(itens, produtos), totalPaginas: 1 };
+    }
+    const produtos = await listarProdutos(getToken, busca, pagina, POR_PAGINA, sinal);
+    const itens = await consultarSaldos(getToken, produtos.itens.map((p) => p.id), sinal);
+    return { linhas: linhasDosProdutos(produtos.itens, itens), totalPaginas: produtos.totalPaginas };
+  }, chave);
+
+  const falha = indicadores.estado === 'erro' ? indicadores : lista.estado === 'erro' ? lista : null;
+  if (falha?.status === 403) return <Proibido />;
+
+  /** Toda consulta nova traz o saldo do servidor: os ajustes guardados na tela deixam de valer. */
+  function consultar(proxima: { busca?: string; pagina?: number; somenteBaixo?: boolean }) {
+    setAjustes(new Map());
+    setBusca(proxima.busca ?? busca);
+    setPagina(proxima.pagina ?? 0);
+    setSomenteBaixo(proxima.somenteBaixo ?? somenteBaixo);
+  }
+
+  const todas = lista.estado === 'pronto' ? lista.dados.linhas.map((l) => ajustes.get(l.produtoId) ?? l) : [];
+  const visiveis = somenteBaixo ? filtrarLinhas(todas, busca) : todas;
+  const totalPaginas = lista.estado === 'pronto' ? lista.dados.totalPaginas : 1;
 
   return (
     <>
@@ -52,41 +78,51 @@ export function Estoque() {
         {aviso}
       </p>
 
-      {dados.estado === 'carregando' && <div role="status" aria-label="Carregando estoque" className="card esqueleto" style={{ height: 280 }} />}
-
-      {dados.estado === 'erro' && (
+      {falha ? (
         <div className="card estado" role="alert">
           <p className="h4">Não foi possível carregar o estoque.</p>
-          <p className="muted">{dados.mensagem}</p>
-          <Button onClick={dados.tentarDeNovo}>Tentar de novo</Button>
+          <p className="muted">{falha.mensagem}</p>
+          <Button onClick={falha.tentarDeNovo}>Tentar de novo</Button>
         </div>
-      )}
-
-      {dados.estado === 'pronto' && (
+      ) : (
         <>
+          <p className="muted nota-estoque">Reservado = itens presos em pedidos aguardando pagamento. A reserva expira junto com o pedido.</p>
+
           <div className="filtros-estoque">
-            <div className="field busca-estoque">
-              <label htmlFor="busca-estoque">Buscar por nome ou SKU</label>
-              <input id="busca-estoque" type="search" className="input" value={busca} onChange={(e) => setBusca(e.target.value)} />
-            </div>
-            <div role="group" aria-label="Filtrar por saldo" className="chips-estoque">
-              <Chip ativo={!somenteBaixo} onClick={() => setSomenteBaixo(false)}>
-                Todos
-              </Chip>
-              <Chip ativo={somenteBaixo} onClick={() => setSomenteBaixo(true)}>
-                Abaixo de {dados.dados.limite} ({quantosBaixos})
-              </Chip>
-            </div>
+            <form
+              className="busca-produtos busca-estoque"
+              role="search"
+              onSubmit={(e) => {
+                e.preventDefault();
+                consultar({ busca: digitado.trim() });
+              }}
+            >
+              <div className="field">
+                <label htmlFor="busca-estoque">Buscar por nome ou SKU</label>
+                <input id="busca-estoque" type="search" className="input" value={digitado} onChange={(e) => setDigitado(e.target.value)} />
+              </div>
+              <Button type="submit" variante="secundario">
+                Buscar
+              </Button>
+            </form>
+            {indicadores.estado === 'pronto' && (
+              <div role="group" aria-label="Filtrar por saldo" className="chips-estoque">
+                <Chip ativo={!somenteBaixo} onClick={() => consultar({ somenteBaixo: false })}>
+                  Todos
+                </Chip>
+                <Chip ativo={somenteBaixo} onClick={() => consultar({ somenteBaixo: true })}>
+                  Abaixo de {limite} ({indicadores.dados.estoqueBaixo + diferenca})
+                </Chip>
+              </div>
+            )}
           </div>
 
-          {visiveis.length === 0 ? (
+          {lista.estado === 'carregando' ? (
+            <div role="status" aria-label="Carregando estoque" className="card esqueleto" style={{ height: 280 }} />
+          ) : visiveis.length === 0 ? (
             <div className="card estado">
               <p className="h4">
-                {linhas.length === 0
-                  ? 'Nenhum produto cadastrado ainda.'
-                  : somenteBaixo && busca.trim() === ''
-                    ? `Nenhum produto abaixo de ${dados.dados.limite}.`
-                    : 'Nenhum produto encontrado.'}
+                {busca !== '' ? `Nenhum produto para “${busca}”.` : somenteBaixo ? `Nenhum produto abaixo de ${limite}.` : 'Nenhum produto cadastrado ainda.'}
               </p>
             </div>
           ) : (
@@ -144,16 +180,31 @@ export function Estoque() {
               </table>
             </div>
           )}
+
+          {totalPaginas > 1 && (
+            <nav className="paginacao" aria-label="Paginação">
+              <Button variante="secundario" pequeno disabled={pagina === 0} onClick={() => consultar({ pagina: pagina - 1 })}>
+                Anterior
+              </Button>
+              <span aria-live="polite">
+                Página {pagina + 1} de {totalPaginas}
+              </span>
+              <Button variante="secundario" pequeno disabled={pagina + 1 >= totalPaginas} onClick={() => consultar({ pagina: pagina + 1 })}>
+                Próxima
+              </Button>
+            </nav>
+          )}
         </>
       )}
 
       {alvo && (
         <FormAjuste
           key={alvo.produtoId}
-          linha={ajustes.get(alvo.produtoId) ?? alvo}
+          linha={alvo}
           onFechar={() => setAlvo(null)}
           onAjustado={(atualizada, mensagem) => {
             setAjustes((anteriores) => new Map(anteriores).set(atualizada.produtoId, atualizada));
+            setDiferenca((d) => d + Number(atualizada.baixo) - Number(alvo.baixo));
             setAviso(mensagem);
             setAlvo(null);
           }}
@@ -225,6 +276,7 @@ function FormAjuste({ linha, onFechar, onAjustado }: PropsAjuste) {
             Disponível: {linha.disponivel} → <strong>{previa}</strong>
           </p>
         )}
+        <Historico produtoId={linha.produtoId} />
         <div className="form-acoes">
           <Button type="button" variante="secundario" onClick={onFechar} disabled={enviando}>
             Cancelar
@@ -235,5 +287,38 @@ function FormAjuste({ linha, onFechar, onAjustado }: PropsAjuste) {
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** Os últimos ajustes do produto, para conferir o que já foi lançado. Se falhar, o ajuste continua possível. */
+function Historico({ produtoId }: { produtoId: string }) {
+  const { getToken } = useAdmin();
+  const historico = useRecurso((sinal) => ajustesDoProduto(getToken, produtoId, AJUSTES_NO_HISTORICO, sinal), produtoId);
+
+  return (
+    <section aria-labelledby="historico-titulo">
+      <h3 id="historico-titulo" className="h4">
+        Últimos ajustes
+      </h3>
+      {historico.estado === 'carregando' && <p className="muted">Carregando…</p>}
+      {historico.estado === 'erro' && <p className="muted">Não foi possível carregar o histórico.</p>}
+      {historico.estado === 'pronto' &&
+        (historico.dados.length === 0 ? (
+          <p className="muted">Nenhum ajuste registrado.</p>
+        ) : (
+          <ol className="historico-ajustes" aria-labelledby="historico-titulo">
+            {historico.dados.map((a, i) => (
+              <li key={`${a.em}-${i}`}>
+                <span>
+                  {descreverAjuste(a)}: {a.disponivelAntes} → {a.disponivelDepois}
+                </span>
+                <time dateTime={a.em} className="muted">
+                  {formatarDataHora(a.em)}
+                </time>
+              </li>
+            ))}
+          </ol>
+        ))}
+    </section>
   );
 }

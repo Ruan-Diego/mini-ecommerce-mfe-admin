@@ -24,6 +24,7 @@ const PROBLEMA = regex(/application\/(problem\+)?json.*/.source, 'application/pr
 /** O pedido como o admin vê: o do cliente mais o dono e as transições que a tela pode oferecer. */
 const pedido = (status: string, transicoes: string[], codigoRastreio: string | null = null) => ({
   id: uuid(PEDIDO),
+  numero: integer(10482),
   clienteId: string('cliente-pact'),
   status: regex(STATUS, status),
   transicoesPermitidas: eachLike(regex(STATUS, transicoes[0])),
@@ -45,7 +46,9 @@ const pedido = (status: string, transicoes: string[], codigoRastreio: string | n
   }),
   frete: like({ codigo: string('padrao'), nome: string('Padrão'), valor: number(19.9), prazoDias: integer(7) }),
   subtotal: number(200.0),
+  desconto: number(0),
   total: number(219.9),
+  pagamento: like({ metodo: regex(/CARTAO|PIX/.source, 'CARTAO'), parcelas: integer(3), finalCartao: regex(/\d{4}/.source, '1112') }),
   codigoRastreio: codigoRastreio === null ? null : string(codigoRastreio),
   criadoEm: instante('2026-11-20T12:00:00Z'),
   atualizadoEm: instante('2026-11-20T12:00:00Z'),

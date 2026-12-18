@@ -1,9 +1,13 @@
 /* Telas do admin. Tokens e componentes (.card, .side, .pill, .btn...) vêm do design system. */
 .admin { padding-top: 48px; padding-bottom: 96px; display: flex; flex-wrap: wrap; gap: 40px; align-items: flex-start; }
-.admin-nav { flex: 1 1 220px; max-width: 260px; display: flex; flex-direction: column; gap: 6px; }
+/* O .side do design system já é coluna no desktop e faixa horizontal no celular; aqui só a largura. */
+@media (min-width: 761px) { .admin-nav { flex: 1 1 220px; max-width: 260px; } }
+@media (max-width: 760px) { .admin-nav { flex: 1 1 100%; min-width: 0; padding: 0 0 12px; } .admin-nav a { flex: none; } .admin { gap: 24px; padding-top: 24px; } }
 .admin-nav a { min-height: 44px; display: flex; align-items: center; }
 .admin-conteudo { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 32px; }
 .admin-titulo { margin: 0; }
+.admin-conteudo a:not(.btn) { color: var(--tx); text-underline-offset: 4px; }
+.admin-conteudo a:not(.btn):hover { color: var(--ac); }
 
 .estado { padding: 32px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
 .estado p { margin: 0; }
@@ -13,7 +17,8 @@
 
 .grade-indicadores { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 16px; }
 .indicador { padding: 24px; display: flex; flex-direction: column; gap: 6px; min-height: 140px; }
-.indicador-valor { font: 600 clamp(28px, 4vw, 40px) var(--fd); line-height: 1.1; }
+/* 30px: "R$ 12.345,67" cabe no cartão mais estreito da grade (220px) sem vazar. */
+.indicador-valor { font: 600 30px var(--fd); line-height: 1.1; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .indicador-nota { font-size: 13px; }
 .indicador-aviso { border-color: var(--ac); }
 .indicador a { margin-top: auto; min-height: 44px; display: inline-flex; align-items: center; width: fit-content; }
@@ -22,10 +27,14 @@
 .ultimos-topo { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
 .ultimos-topo h2, .ultimos p { margin: 0; }
 .ultimos-topo a { min-height: 44px; display: inline-flex; align-items: center; }
-.tabela-rolavel { overflow-x: auto; }
-.tabela { width: 100%; border-collapse: collapse; }
-.tabela th, .tabela td { padding: 12px 8px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+/* relative: sem isso, o texto .sr (absolute) dentro da tabela escapa da rolagem e alarga a página no celular. */
+.tabela-rolavel { position: relative; overflow-x: auto; }
+.tabela { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tabela th, .tabela td { padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tabela tbody tr:last-child > * { border-bottom: 0; }
+.tabela thead th { font: 500 11px var(--fm); letter-spacing: .1em; text-transform: uppercase; color: var(--mu); }
 .tabela th[scope='row'] { font-weight: 500; }
+.com-painel .tabela th, .com-painel .tabela td { padding: 12px 8px; }
 .tabela .num { text-align: right; }
 
 .produtos-topo { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
@@ -51,11 +60,20 @@
 @media (max-width: 640px) { .form-grade > * { grid-column: span 6 !important; } }
 .form-acoes { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
 .imagens { border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.imagens p { margin: 0; }
+.form-medidas { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px 16px; }
+.saldo-baixo { color: var(--warn); }
+.saldo-zero { color: var(--bad); }
+.historico-ajustes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 180px; overflow-y: auto; }
+.historico-ajustes li { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 14px; }
 .lista-imagens { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .lista-imagens li { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .lista-imagens img { object-fit: cover; border-radius: 8px; }
 .lista-imagens .btn { min-height: 44px; }
 .envio-imagem { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.envio-imagem input[type='file'] { max-width: 100%; color: var(--mu); font: 14px var(--fb); }
+.envio-imagem input[type='file']::file-selector-button { height: 44px; margin-right: 12px; padding: 0 16px; border: 1px solid var(--line2); border-radius: var(--r-pill); background: transparent; color: var(--tx); font: 600 14px var(--fb); cursor: pointer; }
+.envio-imagem input[type='file']:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; border-radius: var(--r-pill); }
 
 .filtros-estoque { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
 .busca-estoque { flex: 1 1 260px; }
@@ -77,6 +95,8 @@
 .linha-aberta { background: rgba(200, 242, 90, .06); }
 .painel-pedido { padding: 24px; display: flex; flex-direction: column; gap: 12px; position: sticky; top: 16px; }
 .painel-pedido h2, .painel-pedido h3, .painel-pedido p, .painel-pedido address { margin: 0; }
+.painel-pedido address { font-style: normal; }
+.painel-pedido > .pill { align-self: flex-start; }
 .painel-topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .painel-topo .btn, .acoes-painel .btn, .tabela .btn { min-height: 44px; }
 .itens-painel { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }

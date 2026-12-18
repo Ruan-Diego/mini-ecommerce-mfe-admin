@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { Button, Pill } from '@ruan-diego/mini-design-system';
 import { indicadoresDeEstoque } from '../api/estoque';
 import { indicadoresDePedidos, listarPedidos } from '../api/pedidos';
-import { useAdmin } from '../contexto';
+import { useAdmin, useCaminho } from '../contexto';
 import { ROTULO_STATUS, TOM_STATUS, formatarDataHora, formatarDia, formatarMoeda, numeroDoPedido } from '../formato';
 import { useRecurso } from '../useRecurso';
 import { Proibido } from './Proibido';
@@ -18,6 +18,7 @@ const ULTIMOS = 10;
  */
 export function Painel() {
   const { getToken } = useAdmin();
+  const caminho = useCaminho();
   const painel = useRecurso(async (sinal) => {
     const [pedidos, estoque, ultimos] = await Promise.all([
       indicadoresDePedidos(getToken, sinal),
@@ -68,7 +69,7 @@ export function Painel() {
               valor={String(painel.dados.estoque.estoqueBaixo)}
               nota="Produtos para repor"
               aviso={painel.dados.estoque.estoqueBaixo > 0}
-              link={{ para: 'estoque', texto: 'Ver estoque' }}
+              link={{ para: caminho('estoque'), texto: 'Ver estoque' }}
             />
           </section>
 
@@ -77,7 +78,7 @@ export function Painel() {
               <h2 id="ultimos-titulo" className="h3">
                 Últimos pedidos
               </h2>
-              <Link to="pedidos">Ver todos os pedidos</Link>
+              <Link to={caminho('pedidos')}>Ver todos os pedidos</Link>
             </div>
             {painel.dados.ultimos.length === 0 ? (
               <p className="muted">Nenhum pedido ainda.</p>
@@ -88,6 +89,7 @@ export function Painel() {
                   <thead>
                     <tr>
                       <th scope="col">Pedido</th>
+                      <th scope="col">Cliente</th>
                       <th scope="col">Data</th>
                       <th scope="col">Status</th>
                       <th scope="col" className="num">
@@ -98,7 +100,8 @@ export function Painel() {
                   <tbody>
                     {painel.dados.ultimos.map((pedido) => (
                       <tr key={pedido.id}>
-                        <th scope="row">{numeroDoPedido(pedido.id)}</th>
+                        <th scope="row">{numeroDoPedido(pedido)}</th>
+                        <td>{pedido.endereco.destinatario}</td>
                         <td>{formatarDataHora(pedido.criadoEm)}</td>
                         <td>
                           <Pill tom={TOM_STATUS[pedido.status]}>{ROTULO_STATUS[pedido.status]}</Pill>

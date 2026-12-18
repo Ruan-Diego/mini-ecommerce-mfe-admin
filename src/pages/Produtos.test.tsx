@@ -5,7 +5,7 @@ import { criarEventBus } from '@ruan-diego/mini-event-contracts';
 import App from '../App';
 import type { Categoria, Produto } from '../api/catalogo';
 import { ErroDeApi } from '../api/http';
-import { campoDoErro, lerPreco, validarArquivo } from '../produtos';
+import { errosDoServidor, lerPreco, validarArquivo } from '../produtos';
 
 const CATEGORIA: Categoria = { id: '33333333-3333-4333-8333-333333333333', nome: 'Esferas', slug: 'esferas', paiId: null };
 
@@ -20,6 +20,7 @@ function produto(n: number, extra: Partial<Produto> = {}): Produto {
     imagens: [],
     categoriaId: CATEGORIA.id,
     ativo: true,
+    medidas: null,
     ...extra,
   };
 }
@@ -38,6 +39,7 @@ interface Cenario {
   post?: (corpo: unknown) => Response;
   put?: (corpo: unknown) => Response;
   imagem?: () => Response;
+  saldos?: () => Response;
 }
 
 /** Servidor falso do catálogo (categorias, lista, cadastro, edição, desativação, upload). */
@@ -50,6 +52,8 @@ function servidor(cenario: Cenario = {}) {
       const corpo = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
       chamadas.push({ metodo, url, corpo });
       if (metodo === 'GET' && url.includes('/catalogo/categorias')) return json([CATEGORIA]);
+      if (metodo === 'GET' && url.includes('/estoque/estoque?ids=')) return (cenario.saldos ?? (() => json([])))();
+      if (metodo === 'POST' && url.endsWith('/reativar')) return new Response(null, { status: 204 });
       if (metodo === 'GET' && url.includes('/catalogo/admin/produtos'))
         return (cenario.lista ?? (() => json(pagina([produto(1), produto(2, { ativo: false })]))))(url);
       if (metodo === 'POST' && url.includes('/imagens'))
@@ -92,8 +96,8 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Produtos: lista', () => {
-  it('mostra os produtos com status; o desativado fica sem o botão Desativar', async () => {
-    servidor();
+  it('mostra os produtos com status e saldo; o desativado oferece Reativar no lugar de Desativar', async () => {
+    servidor({ saldos: () => json([{ produtoId: produto(1).id, disponivel: 3, reservado: 0, emEstoque: true, estoqueBaixo: true }]) });
     renderizar();
 
     const tabela = await screen.findByRole('table', { name: 'Produtos' });
@@ -102,8 +106,28 @@ describe('Produtos: lista', () => {
     expect(linhas[0]).toHaveTextContent('Ativo');
     expect(linhas[0]).toHaveTextContent('Esferas');
     expect(within(linhas[0]).getByRole('button', { name: /Desativar/ })).toBeInTheDocument();
+    await waitFor(() => expect(within(linhas[0]).getAllByRole('cell')[3]).toHaveTextContent('3'));
     expect(linhas[1]).toHaveTextContent('Desativado');
+    expect(within(linhas[1]).getAllByRole('cell')[3]).toHaveTextContent('—'); // sem estoque cadastrado
     expect(within(linhas[1]).queryByRole('button', { name: /Desativar/ })).not.toBeInTheDocument();
+    expect(within(linhas[1]).getByRole('button', { name: 'Reativar Esfera 2' })).toBeInTheDocument();
+  });
+
+  it('estoque-service fora do ar não derruba a lista: a coluna mostra "—"', async () => {
+    servidor({ saldos: () => json({ detail: 'fora do ar' }, 503) });
+    renderizar();
+    const tabela = await screen.findByRole('table', { name: 'Produtos' });
+    expect(within(within(tabela).getAllByRole('row')[1]).getAllByRole('cell')[3]).toHaveTextContent('—');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('reativar chama o servidor, avisa e recarrega a lista', async () => {
+    const chamadas = servidor();
+    renderizar();
+    await userEvent.click(await screen.findByRole('button', { name: 'Reativar Esfera 2' }));
+    await waitFor(() => expect(screen.getByText('Esfera 2 voltou para a vitrine.')).toBeInTheDocument());
+    expect(chamadas.find((c) => c.metodo === 'POST')!.url).toMatch(/\/catalogo\/admin\/produtos\/00000002-.*\/reativar$/);
+    await waitFor(() => expect(chamadas.filter((c) => c.url.includes('/admin/produtos?'))).toHaveLength(2));
   });
 
   it('busca por nome ou SKU mandando o texto ao servidor e volta para a primeira página', async () => {
@@ -191,6 +215,50 @@ describe('Produtos: cadastro', () => {
     await waitFor(() => expect(within(formulario).getByLabelText('Nome')).toHaveAccessibleDescription(/slug esfera-nova/));
   });
 
+  it('400 com vários campos põe cada mensagem no próprio campo', async () => {
+    servidor({
+      post: () =>
+        json(
+          {
+            detail: 'nome: não pode ser vazio; preco: deve ser maior que zero',
+            erros: [
+              { campo: 'nome', mensagem: 'não pode ser vazio' },
+              { campo: 'preco', mensagem: 'deve ser maior que zero' },
+            ],
+          },
+          400,
+        ),
+    });
+    renderizar();
+    const formulario = await abrirCadastro();
+    await preencher(formulario);
+    await userEvent.click(within(formulario).getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(within(formulario).getByLabelText('Nome')).toHaveAccessibleDescription('não pode ser vazio'));
+    expect(within(formulario).getByLabelText('Preço (R$)')).toHaveAccessibleDescription('deve ser maior que zero');
+  });
+
+  it('medidas para o frete: as quatro ou nenhuma, e vão como número', async () => {
+    const chamadas = servidor();
+    renderizar();
+    const formulario = await abrirCadastro();
+    await preencher(formulario);
+    const grupo = within(formulario).getByRole('group', { name: 'Medidas para o frete (opcional)' });
+    await userEvent.type(within(grupo).getByLabelText('Altura (cm)'), '14');
+    await userEvent.click(within(formulario).getByRole('button', { name: 'Salvar' }));
+    expect(within(grupo).getByRole('alert')).toHaveTextContent('Preencha as quatro medidas ou deixe todas em branco.');
+    expect(chamadas.some((c) => c.metodo === 'POST')).toBe(false);
+
+    await userEvent.type(within(grupo).getByLabelText('Largura (cm)'), '15');
+    await userEvent.type(within(grupo).getByLabelText('Comprimento (cm)'), '16');
+    await userEvent.type(within(grupo).getByLabelText('Peso (g)'), '1200');
+    await userEvent.click(within(formulario).getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(chamadas.some((c) => c.metodo === 'POST')).toBe(true));
+    expect(chamadas.find((c) => c.metodo === 'POST')!.corpo).toMatchObject({
+      medidas: { alturaCm: 14, larguraCm: 15, comprimentoCm: 16, pesoGramas: 1200 },
+    });
+  });
+
   it('erro de regra sem campo (422) aparece acima do formulário', async () => {
     servidor({ post: () => json({ detail: 'algo que o domínio recusou' }, 422) });
     renderizar();
@@ -212,7 +280,7 @@ describe('Produtos: cadastro', () => {
 
     await waitFor(() => expect(within(formulario).getByLabelText('Arquivo (JPEG, PNG ou WebP, até 2 MB)')).toBeInTheDocument());
     const post = chamadas.find((c) => c.metodo === 'POST')!;
-    expect(post.corpo).toEqual({ sku: 'ESF-NOVA', nome: 'Esfera Nova', descricao: '', preco: 1289.9, imagens: [], categoriaId: CATEGORIA.id });
+    expect(post.corpo).toEqual({ sku: 'ESF-NOVA', nome: 'Esfera Nova', descricao: '', preco: 1289.9, imagens: [], categoriaId: CATEGORIA.id, medidas: null });
     expect(chamadas.filter((c) => c.metodo === 'GET' && c.url.includes('/admin/produtos')).length).toBeGreaterThanOrEqual(2);
     expect(within(formulario).getByLabelText('SKU')).toBeDisabled();
   });
@@ -225,8 +293,9 @@ describe('Produtos: edição e imagens', () => {
     return screen.getByRole('form', { name: 'Editar Esfera 1' });
   }
 
-  it('editar envia o PUT sem o SKU (que não muda) e fecha o formulário', async () => {
-    const chamadas = servidor();
+  it('editar envia o PUT sem o SKU (que não muda), mantém as medidas e fecha o formulário', async () => {
+    const medidas = { alturaCm: 14, larguraCm: 14, comprimentoCm: 14, pesoGramas: 1200 };
+    const chamadas = servidor({ lista: () => json(pagina([produto(1, { medidas })])) });
     renderizar();
     const formulario = await abrirEdicao();
     expect(within(formulario).getByLabelText('SKU')).toBeDisabled();
@@ -240,6 +309,7 @@ describe('Produtos: edição e imagens', () => {
     const put = chamadas.find((c) => c.metodo === 'PUT')!;
     expect(put.corpo).toMatchObject({ nome: 'Esfera Um', preco: 101, categoriaId: CATEGORIA.id });
     expect(put.corpo).not.toHaveProperty('sku');
+    expect(put.corpo).toMatchObject({ medidas }); // o PUT substitui tudo: esquecê-las as apagaria
     expect(put.url).toMatch(/\/catalogo\/admin\/produtos\/00000001-/);
   });
 
@@ -347,14 +417,13 @@ describe('regras puras do formulário', () => {
     expect(lerPreco('abc')).toBeNaN();
   });
 
-  it('campoDoErro usa o campo do 409 e, sem ele, o assunto da mensagem', () => {
-    expect(campoDoErro(new ErroDeApi(409, 'x', 'sku'))).toBe('sku');
-    expect(campoDoErro(new ErroDeApi(409, 'x', 'slug'))).toBe('nome');
-    expect(campoDoErro(new ErroDeApi(422, 'preço deve ser maior que zero: 0'))).toBe('preco');
-    expect(campoDoErro(new ErroDeApi(422, 'SKU deve ter de 3 a 32 caracteres: AB'))).toBe('sku');
-    expect(campoDoErro(new ErroDeApi(422, 'imagem precisa de texto alternativo: http://x'))).toBe('imagens');
-    expect(campoDoErro(new ErroDeApi(500, 'o servidor respondeu HTTP 500'))).toBeNull();
-    expect(campoDoErro(new Error('rede'))).toBeNull();
+  it('errosDoServidor usa o campo que o backend disse; campo desconhecido ou ausente fica para o erro geral', () => {
+    const erro = (...campos: string[]) => new ErroDeApi(422, 'x', campos.map((campo) => ({ campo, mensagem: `erro em ${campo}` })));
+    expect(errosDoServidor(erro('sku', 'medidas'))).toEqual({ sku: 'erro em sku', medidas: 'erro em medidas' });
+    expect(errosDoServidor(erro('slug'))).toEqual({ nome: 'erro em slug' });
+    expect(errosDoServidor(erro('outro'))).toEqual({});
+    expect(errosDoServidor(new ErroDeApi(500, 'o servidor respondeu HTTP 500'))).toEqual({});
+    expect(errosDoServidor(new Error('rede'))).toEqual({});
   });
 
   it('validarArquivo recusa tipo errado, arquivo grande e galeria cheia', () => {

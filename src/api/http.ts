@@ -9,11 +9,16 @@ export class ErroDeApi extends Error {
   constructor(
     readonly status: number,
     mensagem: string,
-    /** Campo do pedido que causou o erro, quando o backend diz (ex.: "sku" no 409 de SKU repetido). */
-    readonly campo?: string,
+    /** Cada campo recusado, quando o backend diz (ex.: "sku" no 409 de SKU repetido, ou vários num 400). */
+    readonly erros: ErroDeCampo[] = [],
   ) {
     super(mensagem);
   }
+}
+
+export interface ErroDeCampo {
+  campo: string;
+  mensagem: string;
 }
 
 /** Fonte do token do shell (`props.getToken`): null enquanto não há login. */
@@ -31,16 +36,22 @@ export interface Opcoes {
 
 const baseUrl = () => (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
 
-/** O que mostrar ao admin: o `detail` do problem+json (e o `campo`, se vier) ou uma frase genérica. */
-async function lerErro(resposta: Response): Promise<{ mensagem: string; campo?: string }> {
+/**
+ * O que mostrar ao admin: o `detail` do problem+json ou uma frase genérica. O catálogo diz também o campo: `erros`
+ * traz todos (400 de validação do corpo) e `campo`, o único (409 e 422, regra do domínio).
+ */
+async function lerErro(resposta: Response): Promise<ErroDeApi> {
   try {
-    const problema = (await resposta.json()) as { detail?: string; campo?: string };
-    if (problema.detail) return { mensagem: problema.detail, campo: problema.campo };
+    const problema = (await resposta.json()) as { detail?: string; campo?: string; erros?: ErroDeCampo[] };
+    if (problema.detail) {
+      const unico = problema.campo ? [{ campo: problema.campo, mensagem: problema.detail }] : [];
+      return new ErroDeApi(resposta.status, problema.detail, problema.erros?.length ? problema.erros : unico);
+    }
   } catch {
     // corpo vazio ou que não é JSON: cai na frase genérica
   }
-  if (resposta.status === 403) return { mensagem: 'você não tem permissão de administrador' };
-  return { mensagem: `o servidor respondeu HTTP ${resposta.status}` };
+  if (resposta.status === 403) return new ErroDeApi(403, 'você não tem permissão de administrador');
+  return new ErroDeApi(resposta.status, `o servidor respondeu HTTP ${resposta.status}`);
 }
 
 /** Monta a query string sem os valores vazios; `status` repetível vira `status=A&status=B`. */
@@ -69,10 +80,7 @@ export async function chamar<T>(metodo: Metodo, caminho: string, obterToken: Obt
   }
 
   const resposta = await fetch(`${baseUrl()}${caminho}`, { method: metodo, headers: cabecalhos, body: corpo, signal: opcoes.sinal });
-  if (!resposta.ok) {
-    const { mensagem, campo } = await lerErro(resposta);
-    throw new ErroDeApi(resposta.status, mensagem, campo);
-  }
+  if (!resposta.ok) throw await lerErro(resposta);
   if (resposta.status === 204) return undefined as T;
   return (await resposta.json()) as T;
 }

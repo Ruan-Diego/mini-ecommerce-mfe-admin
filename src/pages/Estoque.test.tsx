@@ -5,7 +5,7 @@ import { criarEventBus } from '@ruan-diego/mini-event-contracts';
 import App from '../App';
 import type { Produto } from '../api/catalogo';
 import type { ItemEstoque } from '../api/estoque';
-import { aplicarItem, filtrarLinhas, montarLinhas, saldoDepois, validarAjuste } from '../estoque';
+import { aplicarItem, filtrarLinhas, linhasDosProdutos, linhasDosSaldos, saldoDepois, validarAjuste } from '../estoque';
 
 function produto(n: number, extra: Partial<Produto> = {}): Produto {
   return {
@@ -18,6 +18,7 @@ function produto(n: number, extra: Partial<Produto> = {}): Produto {
     imagens: [],
     categoriaId: 'c1',
     ativo: true,
+    medidas: null,
     ...extra,
   };
 }
@@ -39,9 +40,13 @@ interface Cenario {
   itens?: ItemEstoque[];
   ajuste?: (corpo: { tipo: string; quantidade: number }) => Response;
   indicadores?: () => Response;
+  historico?: () => Response;
+  totalPaginas?: number;
 }
 
-/** Gateway falso: catálogo (produtos), estoque (lista, indicadores, ajuste). */
+const ids = (url: string) => (new URL(url, 'http://x').searchParams.get('ids') ?? '').split(',');
+
+/** Gateway falso: catálogo (página e por ids) e estoque (saldos por ids, abaixo de N, indicadores, ajuste, histórico). */
 function servidor(cenario: Cenario = {}) {
   const chamadas: Chamada[] = [];
   const produtos = cenario.produtos ?? [produto(1), produto(2), produto(3), produto(4, { ativo: false })];
@@ -52,12 +57,19 @@ function servidor(cenario: Cenario = {}) {
       const metodo = init?.method ?? 'GET';
       const corpo = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
       chamadas.push({ metodo, url, corpo });
-      if (url.includes('/catalogo/admin/produtos'))
-        return json({ itens: produtos, pagina: 0, tamanho: 100, total: produtos.length, totalPaginas: 1 });
-      if (url.includes('/estoque/admin/indicadores')) return (cenario.indicadores ?? (() => json({ estoqueBaixo: 3, limite: 5 })))();
+      if (url.includes('/catalogo/admin/produtos/por-ids')) return json(produtos.filter((p) => ids(url).includes(p.id)));
+      if (url.includes('/catalogo/admin/produtos')) {
+        const busca = new URL(url, 'http://x').searchParams.get('busca') ?? '';
+        const achados = produtos.filter((p) => `${p.nome} ${p.sku}`.toLowerCase().includes(busca.toLowerCase()));
+        return json({ itens: achados, pagina: 0, tamanho: 20, total: achados.length, totalPaginas: cenario.totalPaginas ?? 1 });
+      }
+      if (url.includes('/estoque/estoque?ids=')) return json(itens.filter((i) => ids(url).includes(i.produtoId)));
+      if (url.includes('/estoque/admin/indicadores')) return (cenario.indicadores ?? (() => json({ estoqueBaixo: 2, limite: 5 })))();
+      if (metodo === 'GET' && url.includes('/ajustes')) return (cenario.historico ?? (() => json([])))();
       if (metodo === 'POST' && url.includes('/ajustes'))
         return (cenario.ajuste ?? (() => json({ ...item(2, 8), reservado: 0 })))(corpo as { tipo: string; quantidade: number });
-      if (url.includes('/estoque/admin/estoque')) return json(itens);
+      if (url.includes('/estoque/admin/estoque?abaixoDe=5'))
+        return json(itens.filter((i) => i.disponivel < 5).sort((a, b) => a.disponivel - b.disponivel));
       return json({}, 404);
     }),
   );
@@ -80,52 +92,67 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Estoque: lista', () => {
-  it('junta produto e saldo, do menor saldo para o maior, com a situação de cada um', async () => {
-    servidor();
+  it('Todos: a página do catálogo com o saldo de cada produto, em duas consultas', async () => {
+    const chamadas = servidor();
     renderizar();
 
     const tabela = await screen.findByRole('table', { name: 'Estoque por produto' });
     const l = linhas(tabela);
     expect(l).toHaveLength(4);
-    // Menor saldo primeiro: Esfera 3 (0), Esfera 4 (sem cadastro = 0, desativado), Esfera 2 (3), Esfera 1 (50).
-    expect(l[0]).toHaveTextContent('Esfera 3');
-    expect(l[0]).toHaveTextContent('Esgotado');
-    expect(l[1]).toHaveTextContent('Esfera 4 (desativado)');
-    expect(l[1]).toHaveTextContent('Sem estoque cadastrado');
-    expect(l[2]).toHaveTextContent('Esfera 2');
-    expect(l[2]).toHaveTextContent('Estoque baixo');
-    expect(l[3]).toHaveTextContent('Esfera 1');
-    expect(l[3]).toHaveTextContent('50');
-    expect(l[3]).toHaveTextContent('Ok');
-    expect(within(l[3]).getAllByRole('cell')[2]).toHaveTextContent('2'); // reservado
+    expect(l[0]).toHaveTextContent('Esfera 1');
+    expect(l[0]).toHaveTextContent('50');
+    expect(l[0]).toHaveTextContent('Ok');
+    expect(within(l[0]).getAllByRole('cell')[2]).toHaveTextContent('2'); // reservado
+    expect(l[1]).toHaveTextContent('Estoque baixo');
+    expect(l[2]).toHaveTextContent('Esgotado');
+    expect(l[3]).toHaveTextContent('Esfera 4 (desativado)');
+    expect(l[3]).toHaveTextContent('Sem estoque cadastrado');
+
+    expect(chamadas.filter((c) => c.url.includes('/catalogo/')).map((c) => c.url)).toEqual([expect.stringContaining('pagina=0&tamanho=20')]);
+    expect(chamadas.filter((c) => c.url.includes('/estoque/estoque?ids='))).toHaveLength(1);
   });
 
-  it('"Abaixo de 5" mostra só o que o estoque-service marca como baixo, com a contagem no chip', async () => {
-    servidor();
+  it('pagina no servidor', async () => {
+    const chamadas = servidor({ totalPaginas: 3 });
     renderizar();
-    const tabela = await screen.findByRole('table', { name: 'Estoque por produto' });
+    expect(await screen.findByText('Página 1 de 3')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Próxima' }));
+    expect(await screen.findByText('Página 2 de 3')).toBeInTheDocument();
+    await waitFor(() => expect(chamadas.some((c) => c.url.includes('/catalogo/admin/produtos?pagina=1'))).toBe(true));
+  });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Abaixo de 5 (3)' }));
-    expect(screen.getByRole('button', { name: 'Abaixo de 5 (3)' })).toHaveAttribute('aria-pressed', 'true');
-    expect(linhas(tabela).map((l) => l.textContent)).not.toContain(expect.stringContaining('Esfera 1'));
-    expect(linhas(tabela)).toHaveLength(3);
+  it('"Abaixo de 5": quem responde é o estoque-service, do menor saldo para o maior, com os nomes do catálogo', async () => {
+    const chamadas = servidor();
+    renderizar();
+    await screen.findByRole('table', { name: 'Estoque por produto' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Abaixo de 5 (2)' }));
+    expect(screen.getByRole('button', { name: 'Abaixo de 5 (2)' })).toHaveAttribute('aria-pressed', 'true');
+    const tabela = await screen.findByRole('table', { name: 'Estoque por produto' });
+    expect(linhas(tabela).map((l) => within(l).getAllByRole('cell')[0].textContent)).toEqual(['Esfera 3', 'Esfera 2']);
+    expect(chamadas.some((c) => c.url.includes('/estoque/admin/estoque?abaixoDe=5'))).toBe(true);
+    expect(chamadas.filter((c) => c.url.includes('/por-ids?ids='))).toHaveLength(1);
 
     await userEvent.click(screen.getByRole('button', { name: 'Todos' }));
-    expect(linhas(tabela)).toHaveLength(4);
+    expect(linhas(await screen.findByRole('table', { name: 'Estoque por produto' }))).toHaveLength(4);
   });
 
-  it('busca por nome ou SKU, sem diferenciar acento e maiúscula', async () => {
-    servidor({ produtos: [produto(1, { nome: 'Esfera Íris' }), produto(2)], itens: [item(1, 9), item(2, 9)] });
+  it('busca: em "Todos" vai ao catálogo; em "Abaixo de 5" filtra a lista, sem diferenciar acento', async () => {
+    const chamadas = servidor({ produtos: [produto(1, { nome: 'Esfera Íris' }), produto(2)], itens: [item(1, 1), item(2, 2)] });
     renderizar();
-    const tabela = await screen.findByRole('table', { name: 'Estoque por produto' });
+    await screen.findByRole('table', { name: 'Estoque por produto' });
 
-    await userEvent.type(screen.getByLabelText('Buscar por nome ou SKU'), 'iris');
-    expect(linhas(tabela)).toHaveLength(1);
-    expect(linhas(tabela)[0]).toHaveTextContent('Esfera Íris');
+    await userEvent.type(screen.getByLabelText('Buscar por nome ou SKU'), 'esf-02{Enter}');
+    await waitFor(() => expect(chamadas.some((c) => c.url.includes('busca=esf-02'))).toBe(true));
+    expect(linhas(await screen.findByRole('table', { name: 'Estoque por produto' }))).toHaveLength(1);
 
     await userEvent.clear(screen.getByLabelText('Buscar por nome ou SKU'));
-    await userEvent.type(screen.getByLabelText('Buscar por nome ou SKU'), 'esf-02');
-    expect(linhas(tabela)[0]).toHaveTextContent('Esfera 2');
+    await userEvent.type(screen.getByLabelText('Buscar por nome ou SKU'), 'iris{Enter}');
+    expect(await screen.findByText('Nenhum produto para “iris”.')).toBeInTheDocument(); // o catálogo falso diferencia acento
+    await userEvent.click(screen.getByRole('button', { name: /Abaixo de 5/ }));
+    const tabela = await screen.findByRole('table', { name: 'Estoque por produto' });
+    expect(linhas(tabela)).toHaveLength(1);
+    expect(linhas(tabela)[0]).toHaveTextContent('Esfera Íris');
   });
 
   it('filtro sem resultado e catálogo vazio mostram o estado vazio', async () => {
@@ -133,7 +160,7 @@ describe('Estoque: lista', () => {
     renderizar();
     await screen.findByRole('table', { name: 'Estoque por produto' });
     await userEvent.click(screen.getByRole('button', { name: 'Abaixo de 5 (0)' }));
-    expect(screen.getByText('Nenhum produto abaixo de 5.')).toBeInTheDocument();
+    expect(await screen.findByText('Nenhum produto abaixo de 5.')).toBeInTheDocument();
   });
 
   it('403 vira "Acesso negado"', async () => {
@@ -177,6 +204,33 @@ describe('Estoque: ajuste com motivo', () => {
     const tabela = screen.getByRole('table', { name: 'Estoque por produto' });
     const linhaDaEsfera2 = linhas(tabela).find((l) => l.textContent?.includes('Esfera 2'))!;
     expect(within(linhaDaEsfera2).getAllByRole('cell')[1]).toHaveTextContent('8');
+    // A Esfera 2 saiu do estoque baixo: a contagem do chip acompanha, sem nova consulta.
+    expect(screen.getByRole('button', { name: 'Abaixo de 5 (1)' })).toBeInTheDocument();
+  });
+
+  it('mostra os últimos ajustes do produto, do mais recente para o mais antigo', async () => {
+    servidor({
+      historico: () =>
+        json([
+          { tipo: 'PERDA', quantidade: 2, disponivelAntes: 5, disponivelDepois: 3, em: '2026-12-02T12:00:00Z' },
+          { tipo: 'CORRECAO', quantidade: 5, disponivelAntes: 9, disponivelDepois: 5, em: '2026-12-01T12:00:00Z' },
+        ]),
+    });
+    renderizar();
+    const modal = await abrirAjuste('Esfera 2');
+    const historico = await within(modal).findByRole('list', { name: 'Últimos ajustes' });
+    const itens = within(historico).getAllByRole('listitem');
+    expect(itens[0]).toHaveTextContent('Perda de 2: 5 → 3');
+    expect(itens[0]).toHaveTextContent('02/12/2026');
+    expect(itens[1]).toHaveTextContent('Correção: 9 → 5');
+  });
+
+  it('se o histórico falhar, ainda dá para ajustar', async () => {
+    servidor({ historico: () => json({ detail: 'falhou' }, 500) });
+    renderizar();
+    const modal = await abrirAjuste('Esfera 2');
+    expect(await within(modal).findByText('Não foi possível carregar o histórico.')).toBeInTheDocument();
+    expect(within(modal).getByRole('button', { name: 'Salvar ajuste' })).toBeEnabled();
   });
 
   it('perda e correção usam o motivo escolhido; correção aceita zero', async () => {
@@ -266,21 +320,22 @@ describe('Estoque: ajuste com motivo', () => {
 });
 
 describe('regras puras do estoque', () => {
-  it('montarLinhas mantém saldo de produto que não veio na lista e ordena pelo menor saldo', () => {
-    const resultado = montarLinhas([produto(1)], [item(1, 9), { produtoId: '99999999-aaaa-bbbb-cccc-dddddddddddd', disponivel: 2, reservado: 1, emEstoque: true, estoqueBaixo: true }]);
-    expect(resultado.map((l) => l.disponivel)).toEqual([2, 9]);
-    expect(resultado[0]).toMatchObject({ sku: '—', nome: 'Produto 99999999', cadastrado: true });
+  it('linhasDosSaldos segue a ordem do estoque e mantém saldo de produto que o catálogo não conhece', () => {
+    const orfao = { produtoId: '99999999-aaaa-bbbb-cccc-dddddddddddd', disponivel: 2, reservado: 1, emEstoque: true, estoqueBaixo: true };
+    const resultado = linhasDosSaldos([orfao, item(1, 4)], [produto(1)]);
+    expect(resultado.map((l) => l.nome)).toEqual(['Produto 99999999', 'Esfera 1']);
+    expect(resultado[0]).toMatchObject({ sku: '—', cadastrado: true });
   });
 
-  it('filtrarLinhas combina busca e saldo baixo', () => {
-    const todas = montarLinhas([produto(1), produto(2)], [item(1, 1), item(2, 50)]);
-    expect(filtrarLinhas(todas, '', true).map((l) => l.nome)).toEqual(['Esfera 1']);
-    expect(filtrarLinhas(todas, 'esfera 2', false).map((l) => l.nome)).toEqual(['Esfera 2']);
-    expect(filtrarLinhas(todas, 'esfera 2', true)).toEqual([]);
+  it('filtrarLinhas busca por nome e SKU, sem acento', () => {
+    const todas = linhasDosProdutos([produto(1, { nome: 'Esfera Íris' }), produto(2)], []);
+    expect(filtrarLinhas(todas, '')).toHaveLength(2);
+    expect(filtrarLinhas(todas, 'IRIS').map((l) => l.nome)).toEqual(['Esfera Íris']);
+    expect(filtrarLinhas(todas, 'esf-02').map((l) => l.nome)).toEqual(['Esfera 2']);
   });
 
   it('aplicarItem troca o saldo e marca como cadastrado', () => {
-    const [sem] = montarLinhas([produto(4)], []);
+    const [sem] = linhasDosProdutos([produto(4)], []);
     expect(sem.cadastrado).toBe(false);
     expect(aplicarItem([sem], item(4, 7))[0]).toMatchObject({ cadastrado: true, disponivel: 7, baixo: false });
   });
