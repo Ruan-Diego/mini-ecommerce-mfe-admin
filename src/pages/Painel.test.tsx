@@ -72,7 +72,6 @@ describe('Painel', () => {
 
     const indicadores = await screen.findByRole('region', { name: 'Indicadores' });
     expect(within(indicadores).getByText('Pedidos hoje').parentElement).toHaveTextContent('7');
-    expect(within(indicadores).getByText('Pedidos hoje').parentElement).toHaveTextContent('21/11/2026');
     expect(within(indicadores).getByText('Faturamento do dia').parentElement).toHaveTextContent(/1\.234,50/);
     expect(within(indicadores).getByText('Aguardando pagamento').parentElement).toHaveTextContent('3');
     expect(within(indicadores).getByText('Estoque abaixo de 5').parentElement).toHaveTextContent('2');

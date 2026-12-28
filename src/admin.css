@@ -12,15 +12,23 @@
 .estado { padding: 32px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
 .estado p { margin: 0; }
 .estado .btn { min-height: 44px; }
-.esqueleto { opacity: .5; }
+.esqueleto { background: var(--s2); border-radius: 8px; animation: admin-pulso 1.2s ease-in-out infinite; }
+@keyframes admin-pulso { 50% { opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .esqueleto { animation: none; } }
+/* 69px: altura de uma linha com botão; o cabeçalho é mais baixo. */
+.esqueleto-linha { height: 69px; padding: 0 16px; display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+.esqueleto-linha:first-child { height: 42px; }
+.esqueleto-linha:last-child { border-bottom: 0; }
+.esqueleto-linha .esqueleto { width: 100%; height: 16px; }
+.painel-esqueleto .esqueleto-linha { height: 46px; }
 .painel-esqueleto { display: flex; flex-direction: column; gap: 24px; }
 
 .grade-indicadores { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 16px; }
 .indicador { padding: 24px; display: flex; flex-direction: column; gap: 6px; min-height: 140px; }
+.indicador .esqueleto { width: 60%; height: 32px; }
 /* 30px: "R$ 12.345,67" cabe no cartão mais estreito da grade (220px) sem vazar. */
 .indicador-valor { font: 600 30px var(--fd); line-height: 1.1; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .indicador-nota { font-size: 13px; }
-.indicador-aviso { border-color: var(--ac); }
 .indicador a { margin-top: auto; min-height: 44px; display: inline-flex; align-items: center; width: fit-content; }
 
 .ultimos { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
@@ -35,7 +43,17 @@
 .tabela thead th { font: 500 11px var(--fm); letter-spacing: .1em; text-transform: uppercase; color: var(--mu); }
 .tabela th[scope='row'] { font-weight: 500; }
 .com-painel .tabela th, .com-painel .tabela td { padding: 12px 8px; }
-.tabela .num { text-align: right; }
+.tabela .num { text-align: right; font-variant-numeric: tabular-nums; }
+.tabela-clicavel tbody tr { position: relative; }
+.linha-botao { min-height: 44px; padding: 0; border: 0; background: none; color: var(--tx); font: inherit; cursor: pointer; }
+/* O botão cobre a linha toda. */
+.linha-botao::after { content: ''; position: absolute; inset: 0; }
+.tabela-clicavel tbody tr:hover .linha-botao::after { background: rgba(255, 255, 255, .04); }
+.tabela-clicavel tbody tr:active .linha-botao::after { background: rgba(255, 255, 255, .08); }
+.linha-botao:focus-visible { outline: none; }
+.linha-botao:focus-visible::after { outline: 2px solid var(--ac); outline-offset: -2px; }
+.linha-seta { color: var(--mu); }
+.linha-seta svg { display: block; margin-left: auto; }
 
 .produtos-topo { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
 .produtos-topo .btn, .busca-produtos .btn, .form-acoes .btn, .envio-imagem .btn { min-height: 44px; }
@@ -103,3 +121,5 @@
 .painel-total { display: flex; justify-content: space-between; font-size: 18px; }
 .acoes-painel { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .form-rastreio { display: flex; flex-direction: column; gap: 12px; }
+/* Com o painel aberto a lista fica estreita e a linha aberta já está marcada: a seta sai. */
+.com-painel .tabela-clicavel tr > :last-child { display: none; }

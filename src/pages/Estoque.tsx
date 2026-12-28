@@ -16,6 +16,7 @@ import {
   type LinhaDeEstoque,
 } from '../estoque';
 import { useRecurso } from '../useRecurso';
+import { EsqueletoTabela } from './EsqueletoTabela';
 import { Proibido } from './Proibido';
 
 const POR_PAGINA = 20;
@@ -86,7 +87,7 @@ export function Estoque() {
         </div>
       ) : (
         <>
-          <p className="muted nota-estoque">Reservado = itens presos em pedidos aguardando pagamento. A reserva expira junto com o pedido.</p>
+          <p className="muted nota-estoque">Reservado é o que está em pedidos aguardando pagamento. Volta a ficar disponível se o pedido expirar.</p>
 
           <div className="filtros-estoque">
             <form
@@ -118,7 +119,7 @@ export function Estoque() {
           </div>
 
           {lista.estado === 'carregando' ? (
-            <div role="status" aria-label="Carregando estoque" className="card esqueleto" style={{ height: 280 }} />
+            <EsqueletoTabela rotulo="Carregando estoque" />
           ) : visiveis.length === 0 ? (
             <div className="card estado">
               <p className="h4">
@@ -165,7 +166,7 @@ export function Estoque() {
                         ) : linha.baixo ? (
                           <Pill tom="aviso">Estoque baixo</Pill>
                         ) : (
-                          <Pill tom="sucesso">Ok</Pill>
+                          <span>Normal</span>
                         )}
                       </td>
                       <td>
