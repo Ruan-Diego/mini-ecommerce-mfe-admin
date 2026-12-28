@@ -7,6 +7,7 @@ import { formatarMoeda } from '../formato';
 import { useRecurso } from '../useRecurso';
 import { FormProduto } from './FormProduto';
 import { Saldo } from './Saldo';
+import { EsqueletoTabela } from './EsqueletoTabela';
 import { Proibido } from './Proibido';
 
 const POR_PAGINA = 20;
@@ -74,7 +75,7 @@ export function Produtos() {
       <div className="produtos-topo">
         <h1 className="h2 admin-titulo">Produtos</h1>
         <Button onClick={() => setEdicao('novo')} disabled={edicao !== null || categorias.estado !== 'pronto'}>
-          + Novo produto
+          Novo produto
         </Button>
       </div>
       <p className="sr" role="status" aria-live="polite">
@@ -126,7 +127,7 @@ export function Produtos() {
         </p>
       )}
 
-      {lista.estado === 'carregando' && <div role="status" aria-label="Carregando produtos" className="card esqueleto" style={{ height: 240 }} />}
+      {lista.estado === 'carregando' && <EsqueletoTabela rotulo="Carregando produtos" />}
 
       {lista.estado === 'erro' && (
         <div className="card estado" role="alert">
@@ -176,7 +177,7 @@ export function Produtos() {
                         <Saldo item={saldos.estado === 'pronto' ? saldos.dados.find((s) => s.produtoId === produto.id) : undefined} />
                       </td>
                       <td>
-                        <Pill tom={produto.ativo ? 'sucesso' : 'neutro'}>{produto.ativo ? 'Ativo' : 'Desativado'}</Pill>
+                        {produto.ativo ? 'Ativo' : <Pill>Desativado</Pill>}
                       </td>
                       <td>
                         {confirmando === produto.id ? (

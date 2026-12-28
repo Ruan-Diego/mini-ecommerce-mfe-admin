@@ -6,7 +6,6 @@
 export function Proibido() {
   return (
     <div className="card estado" role="alert">
-      <span className="eyebrow">403</span>
       <h1 className="h2 admin-titulo" tabIndex={-1}>
         Acesso negado
       </h1>

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Chip, Input, Pill } from '@ruan-diego/mini-design-system';
+import { Button, Chip, Input } from '@ruan-diego/mini-design-system';
 import { alterarStatus, listarPedidos, type PedidoAdmin, type StatusPedido } from '../api/pedidos';
 import { useAdmin } from '../contexto';
-import { ROTULO_STATUS, TOM_STATUS, descreverPagamento, formatarDataHora, formatarMoeda, numeroDoPedido } from '../formato';
+import { ROTULO_STATUS, descreverPagamento, formatarDataHora, formatarMoeda, numeroDoPedido } from '../formato';
 import {
   ROTULO_DA_ACAO,
   STATUS_DO_FILTRO,
@@ -11,7 +11,9 @@ import {
   validarRastreio,
 } from '../pedidosAdmin';
 import { useRecurso } from '../useRecurso';
+import { EsqueletoTabela } from './EsqueletoTabela';
 import { Proibido } from './Proibido';
+import { Status } from './Status';
 
 const POR_PAGINA = 20;
 
@@ -70,7 +72,7 @@ export function Pedidos() {
 
       <div className={`pedidos-layout${selecionado ? ' com-painel' : ''}`}>
         <div className="pedidos-lista">
-          {lista.estado === 'carregando' && <div role="status" aria-label="Carregando pedidos" className="card esqueleto" style={{ height: 240 }} />}
+          {lista.estado === 'carregando' && <EsqueletoTabela rotulo="Carregando pedidos" />}
 
           {lista.estado === 'erro' && (
             <div className="card estado" role="alert">
@@ -88,7 +90,7 @@ export function Pedidos() {
             ) : (
               <>
                 <div className="card tabela-rolavel">
-                  <table className="tabela">
+                  <table className="tabela tabela-clicavel">
                     <caption className="sr">Pedidos, do mais recente para o mais antigo</caption>
                     <thead>
                       <tr>
@@ -100,25 +102,30 @@ export function Pedidos() {
                           Total
                         </th>
                         <th scope="col">
-                          <span className="sr">Ações</span>
+                          <span className="sr">Abrir</span>
                         </th>
                       </tr>
                     </thead>
                     <tbody>
                       {pedidos.map((pedido) => (
                         <tr key={pedido.id} className={pedido.id === aberto ? 'linha-aberta' : undefined}>
-                          <th scope="row">{numeroDoPedido(pedido)}</th>
+                          {/* Um botão só, esticado por cima da linha: a linha inteira abre o pedido. */}
+                          <th scope="row">
+                            <button type="button" className="linha-botao" aria-pressed={pedido.id === aberto} onClick={() => setAberto(pedido.id)}>
+                              <span className="sr">Abrir pedido</span>{' '}
+                              {numeroDoPedido(pedido)}
+                            </button>
+                          </th>
                           <td>{pedido.endereco.destinatario}</td>
                           <td>{formatarDataHora(pedido.criadoEm)}</td>
                           <td>
-                            <Pill tom={TOM_STATUS[pedido.status]}>{ROTULO_STATUS[pedido.status]}</Pill>
+                            <Status status={pedido.status} />
                           </td>
                           <td className="num">{formatarMoeda(pedido.total)}</td>
-                          <td>
-                            <Button pequeno variante="secundario" aria-pressed={pedido.id === aberto} onClick={() => setAberto(pedido.id)}>
-                              Abrir{' '}
-                              <span className="sr">pedido {numeroDoPedido(pedido)}</span>
-                            </Button>
+                          <td className="linha-seta">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                              <path d="m9 5 7 7-7 7" />
+                            </svg>
                           </td>
                         </tr>
                       ))}
@@ -227,9 +234,9 @@ function PainelDoPedido({ pedido, onFechar, onAlterado }: PropsPainel) {
           Fechar painel
         </Button>
       </div>
-      <Pill tom={TOM_STATUS[pedido.status]}>{ROTULO_STATUS[pedido.status]}</Pill>
+      <Status status={pedido.status} />
       <p className="muted">
-        Feito em {formatarDataHora(pedido.criadoEm)} · cliente <span className="mono">{pedido.clienteId.slice(0, 8)}</span>
+        Feito em {formatarDataHora(pedido.criadoEm)}
       </p>
       {pedido.codigoRastreio && (
         <p>

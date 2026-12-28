@@ -77,7 +77,7 @@ function renderizar() {
 
 async function abrirCadastro() {
   await screen.findByRole('table', { name: 'Produtos' });
-  const botao = screen.getByRole('button', { name: '+ Novo produto' });
+  const botao = screen.getByRole('button', { name: 'Novo produto' });
   await waitFor(() => expect(botao).toBeEnabled());
   await userEvent.click(botao);
   return screen.getByRole('form', { name: 'Novo produto' });

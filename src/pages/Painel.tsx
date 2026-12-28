@@ -1,11 +1,13 @@
 import { Link } from 'react-router-dom';
-import { Button, Pill } from '@ruan-diego/mini-design-system';
+import { Button } from '@ruan-diego/mini-design-system';
 import { indicadoresDeEstoque } from '../api/estoque';
 import { indicadoresDePedidos, listarPedidos } from '../api/pedidos';
 import { useAdmin, useCaminho } from '../contexto';
-import { ROTULO_STATUS, TOM_STATUS, formatarDataHora, formatarDia, formatarMoeda, numeroDoPedido } from '../formato';
+import { formatarDataHora, formatarMoeda, numeroDoPedido } from '../formato';
 import { useRecurso } from '../useRecurso';
+import { EsqueletoTabela } from './EsqueletoTabela';
 import { Proibido } from './Proibido';
+import { Status } from './Status';
 
 /** Quantos pedidos a lista de "últimos pedidos" mostra. */
 const ULTIMOS = 10;
@@ -35,13 +37,15 @@ export function Painel() {
       <h1 className="h2 admin-titulo">Painel</h1>
 
       {painel.estado === 'carregando' && (
-        <div role="status" aria-label="Carregando painel" className="painel-esqueleto" aria-busy="true">
+        <div className="painel-esqueleto" aria-busy="true">
           <div className="grade-indicadores" aria-hidden="true">
             {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="card indicador esqueleto" />
+              <div key={i} className="card indicador">
+                <div className="esqueleto" />
+              </div>
             ))}
           </div>
-          <div className="card esqueleto" style={{ height: 280 }} aria-hidden="true" />
+          <EsqueletoTabela rotulo="Carregando painel" linhas={ULTIMOS} />
         </div>
       )}
 
@@ -56,19 +60,16 @@ export function Painel() {
       {painel.estado === 'pronto' && (
         <>
           <section aria-label="Indicadores" className="grade-indicadores">
-            <Indicador rotulo="Pedidos hoje" valor={String(painel.dados.pedidos.pedidosHoje)} nota={formatarDia(painel.dados.pedidos.dia)} />
+            <Indicador rotulo="Pedidos hoje" valor={String(painel.dados.pedidos.pedidosHoje)} />
             <Indicador rotulo="Faturamento do dia" valor={formatarMoeda(painel.dados.pedidos.faturamentoDoDia)} nota="Pedidos pagos criados hoje" />
             <Indicador
               rotulo="Aguardando pagamento"
               valor={String(painel.dados.pedidos.aguardandoPagamento)}
               nota="Expiram em 30 min"
-              aviso={painel.dados.pedidos.aguardandoPagamento > 0}
             />
             <Indicador
               rotulo={`Estoque abaixo de ${painel.dados.estoque.limite}`}
               valor={String(painel.dados.estoque.estoqueBaixo)}
-              nota="Produtos para repor"
-              aviso={painel.dados.estoque.estoqueBaixo > 0}
               link={{ para: caminho('estoque'), texto: 'Ver estoque' }}
             />
           </section>
@@ -104,7 +105,7 @@ export function Painel() {
                         <td>{pedido.endereco.destinatario}</td>
                         <td>{formatarDataHora(pedido.criadoEm)}</td>
                         <td>
-                          <Pill tom={TOM_STATUS[pedido.status]}>{ROTULO_STATUS[pedido.status]}</Pill>
+                          <Status status={pedido.status} />
                         </td>
                         <td className="num">{formatarMoeda(pedido.total)}</td>
                       </tr>
@@ -123,18 +124,17 @@ export function Painel() {
 interface PropsIndicador {
   rotulo: string;
   valor: string;
-  nota: string;
-  /** Destaca o card (há algo a fazer). */
-  aviso?: boolean;
+  /** Só quando o rótulo não basta: como o número é calculado ou o que acontece com ele. */
+  nota?: string;
   link?: { para: string; texto: string };
 }
 
-function Indicador({ rotulo, valor, nota, aviso = false, link }: PropsIndicador) {
+function Indicador({ rotulo, valor, nota, link }: PropsIndicador) {
   return (
-    <div className={`card indicador${aviso ? ' indicador-aviso' : ''}`}>
+    <div className="card indicador">
       <span className="muted">{rotulo}</span>
       <span className="indicador-valor">{valor}</span>
-      <span className="muted indicador-nota">{nota}</span>
+      {nota && <span className="muted indicador-nota">{nota}</span>}
       {link && <Link to={link.para}>{link.texto}</Link>}
     </div>
   );

@@ -101,7 +101,7 @@ describe('Estoque: lista', () => {
     expect(l).toHaveLength(4);
     expect(l[0]).toHaveTextContent('Esfera 1');
     expect(l[0]).toHaveTextContent('50');
-    expect(l[0]).toHaveTextContent('Ok');
+    expect(l[0]).toHaveTextContent('Normal');
     expect(within(l[0]).getAllByRole('cell')[2]).toHaveTextContent('2'); // reservado
     expect(l[1]).toHaveTextContent('Estoque baixo');
     expect(l[2]).toHaveTextContent('Esgotado');
@@ -306,7 +306,7 @@ describe('Estoque: ajuste com motivo', () => {
     expect(chamadas.find((c) => c.metodo === 'POST')!.corpo).toEqual({ tipo: 'ENTRADA', quantidade: 10 });
     const linha = linhas(screen.getByRole('table', { name: 'Estoque por produto' })).find((l) => l.textContent?.includes('Esfera 4'))!;
     expect(linha).not.toHaveTextContent('Sem estoque cadastrado');
-    expect(linha).toHaveTextContent('Ok');
+    expect(linha).toHaveTextContent('Normal');
   });
 
   it('Cancelar fecha o modal sem chamar o servidor', async () => {
